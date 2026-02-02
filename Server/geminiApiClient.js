@@ -36,10 +36,6 @@ export async function callGeminiApi(promptText) {
             }
 
         },
-        // You can add safety settings here if needed, e.g.:
-        // safetySettings: [
-        //     { category: "HARM_CATEGORY_HARASSMENT", threshold: "BLOCK_MEDIUM_AND_ABOVE" },
-        // ],
     };
 
     try {

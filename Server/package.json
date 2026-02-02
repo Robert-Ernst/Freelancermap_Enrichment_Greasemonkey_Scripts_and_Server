@@ -4,7 +4,8 @@
   "description": "Local Deno server to interface with Gemini API for Tampermonkey scripts",
   "main": "localServer.js",
   "scripts": {
-    "start": "deno run --allow-net --allow-env --allow-run --env localServer.js"
+    "start": "deno run --allow-net --allow-env --allow-run --env localServer.js",
+    "dev": "deno run --allow-net --allow-env --allow-run --env --watch localServer.js"
   },
   "license": "WTFPL"
 }

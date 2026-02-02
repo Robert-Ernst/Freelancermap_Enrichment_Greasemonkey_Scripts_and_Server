@@ -1,37 +1,18 @@
 // server.ts
 
-// JSDoc for APIKey type, providing type information for tooling without requiring TypeScript compilation.
-/**
- * @typedef {object} APIKey
- * @property {string} provider
- * @property {string} url
- * @property {string} key
- * @property {number} limit
- * @property {number} used
- */
+const HUNTER_API_KEY = Deno.env.get("HUNTER_API_KEY");
+const ZEROBOUNCE_API_KEY = Deno.env.get("ZEROBOUNCE_API_KEY");
 
-// The API_POOL array, now without explicit TypeScript array type annotation.
-/**
- * @type {APIKey[]}
- */
-const API_POOL = [
-  { 
-    provider: "Hunter", 
-    url: "https://api.hunter.io/v2/email-verifier", 
-    key: "f93750b63fc37bf325b95718441d3adb43aa7d4a", 
-    limit: 25, 
-    used: 0 
-  },
-  { 
-    provider: "ZeroBounce", 
-    url: "https://api.zerobounce.net/v2/validate", 
-    key: "3a40cfafe88b4dd0a43e655a2823bcc1", 
-    limit: 100, 
-    used: 0 
-  }
-  // provider: "Verifalia",
-  // provider: "Email Hippo",
-];
+if (!HUNTER_API_KEY) {
+    console.error("HUNTER_API_KEY environment variable is not set. Please set it before running the server.");
+    // In a production environment, you might want to throw an error or exit here.
+}
+
+if (!ZEROBOUNCE_API_KEY) {
+    console.error("ZEROBOUNCE_API_KEY environment variable is not set. Please set it before running the server.");
+    // In a production environment, you might want to throw an error or exit here.
+}
+
 
 // Explicit methods for each provider
 const callHunterApi = async (email, account) => {
@@ -44,51 +25,100 @@ const callZeroBounceApi = async (email, account) => {
   return response.json();
 };
 
-// providerCallers object, now without explicit TypeScript type annotation.
+
+// JSDoc for APIKey type, providing type information for tooling without requiring TypeScript compilation.
 /**
- * @type {Object.<string, function(string, APIKey): Promise<any>>}
+ * @typedef {object} APIKey
+ * @property {string} provider
+ * @property {string} url
+ * @property {string} key
+ * @property {number} remaining // Calls remaining, updated by API response or decremented locally
  */
-const providerCallers = {
-  "Hunter": callHunterApi,
-  "ZeroBounce": callZeroBounceApi
-};
+
+// The API_POOL array, now without explicit TypeScript array type annotation.
+/**
+ * @type {APIKey[]}
+ */
+const API_POOL = [
+  { 
+    provider: "Hunter", 
+    url: "https://api.hunter.io/v2/email-verifier",
+    key: HUNTER_API_KEY,
+    remaining: 25,
+    call: callHunterApi
+  },
+  { 
+    provider: "ZeroBounce", 
+    url: "https://api.zerobounce.net/v2/validate", 
+    key: ZEROBOUNCE_API_KEY,
+    remaining: 100,
+    call: callZeroBounceApi
+  }
+  // provider: "Verifalia",
+  // provider: "Email Hippo",
+];
+
 
 export async function handler(req) {
   const url = new URL(req.url);
   const email = url.searchParams.get("email");
 
   if (!email) {
-    return new Response("Missing email parameter", { status: 400 });
+    return new Response(JSON.stringify({ error: "Missing email parameter" }, null, 2), { status: 400, headers: { "content-type": "application/json" } });
   }
   
-  // Find the first available key that has not reached its limit and has a defined caller
-  const availableAccounts = API_POOL.filter(a => a.used < a.limit && providerCallers[a.provider]);
-  const account = availableAccounts.find(a => true); // Take the first available
+  // Find the first available key that still has remaining
+  // Filter out accounts where the API key is not set
+  const configuredAccounts = API_POOL.filter(a => a.key !== undefined && a.key !== null);
+
+  // Find the first available key that still has remaining
+  const availableAccounts = API_POOL.filter(a => a.remaining > 0);
+  // Choose a random account 
+  const account = availableAccounts[Math.floor(Math.random() * availableAccounts.length)];
 
   if (!account) {
-    return new Response("All API quotas exhausted or no suitable API provider found", { status: 503 });
+    return new Response(JSON.stringify({ error: "All API quotas exhausted or no suitable API provider found" }, null, 2), { status: 503, headers: { "Content-Type": "application/json" } });
   }
 
+  let isValid = false;
+
   try {
-    const caller = providerCallers[account.provider];
-    if (!caller) {
-      // This case should ideally not be reached due to the filter above, but good for robustness
-      return new Response(`No API caller defined for provider: ${account.provider}`, { status: 500 });
+    const caller = account.call;
+
+    const externalApiResponse = await caller(email, account); // This is already the parsed JSON object from the external API
+
+    if (account.provider === "Hunter") {
+      const hunterStatus = externalApiResponse.data.status;
+      isValid = (hunterStatus === "valid" || hunterStatus === "deliverable");
+      if (typeof externalApiResponse.data.remaining === 'number') {
+        account.remaining = externalApiResponse.data.remaining;
+      }
+    } else if (account.provider === "ZeroBounce") {
+      const zeroBounceStatus = externalApiResponse.status;
+      isValid = (zeroBounceStatus === "valid");
+      // ZeroBounce doesn't return remaining credits in the validation response, so we decrement locally.
+      account.remaining--;
+    } else {
+      // For unknown providers, we still have finalApiResponseData and a default isValid=false
+      externalApiResponse = externalApiResponse;
+      isValid = false; // Default for unknown providers
     }
 
-    const data = await caller(email, account);
-    
-    account.used++;
-    
     return new Response(JSON.stringify({
-      provider: account.provider,
-      remaining: account.limit - account.used,
-      data: data
-    }), {
-      headers: { "content-type": "application/json" }
+        data: externalApiResponse,
+        provider: account.provider,
+        remaining: account.remaining,
+        isValid: isValid,
+    }, null, 4), {
+      headers: { "Content-Type": "application/json" }
     });
   } catch (error) {
     console.error(`Error calling ${account.provider}:`, error);
-    return new Response(`Error calling ${account.provider}: ${error.message}`, { status: 500 });
+    return new Response(JSON.stringify({
+      error: `Error calling ${account.provider}: ${error.message}`,
+      provider: account.provider,
+      email: email,
+      isValid: false
+    }, null, 4), { status: 500, headers: { "Content-Type": "application/json" } });
   }
 }
