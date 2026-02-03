@@ -745,13 +745,14 @@ function createWriteEmailButton() {
         const content = aiFoundEmailsDiv ? aiFoundEmailsDiv.innerText : "";
         const emailMatch = content.match(/[\w.-]+@[\w.-]+\.[\w.-]+/);
         const recipient = emailMatch ? emailMatch[0] : "";
+        const projectUrl = window.location.href;
 
         logToDebugColumn(`Opening Thunderbird to write email for project: ${projectName || "Unknown"}...`);
         GM_xmlhttpRequest({
             method: "POST",
             url: "http://localhost:26389/writeEmail",
             headers: { "Content-Type": "application/json" },
-            data: JSON.stringify({ recipient, projectName: projectName || "Project" }),
+            data: JSON.stringify({ recipient, projectName: projectName || "Project", projectUrl }),
             onload: (res) => {
                 try {
                     const result = JSON.parse(res.responseText);

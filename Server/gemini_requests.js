@@ -406,6 +406,10 @@ export async function handleWriteEmail(req) {
         bodyText = bodyText.replaceAll("[[PROJECT]]", projectName);
         subject = subject.replaceAll("[[PROJECT]]", projectName);
 
+        // Replace [[URL]] in body
+        const projectUrl = body?.projectUrl || "";
+        bodyText = bodyText.replaceAll("[[URL]]", projectUrl);
+
         // 3. Construct the Thunderbird command with escaped arguments
         const escRecipient = escapeThunderbirdArg(recipient);
         const escFrom = escapeThunderbirdArg(fromAddress);
