@@ -70,19 +70,48 @@ export async function handleDbStart(companyName, fullName) {
             const localPart = email.split('@')[0];
             const domainPart = email.split('@')[1];
             
-            const nameParts = name.split(/\s+/);
-            const cFirst = nameParts[0] || '';
-            const cLast = nameParts[nameParts.length - 1] || '';
-            
-            if (!cFirst || !cLast) continue;
+            const nameParts = name.split(/\s+/).filter(p => p.length > 1);
+            if (nameParts.length < 2) {
+                // Try to see if we can find firstname/lastname in localPart anyway
+                if (firstname && localPart.includes(firstname)) {
+                    let p = localPart.replace(firstname, 'firstname');
+                    if (lastname && p.includes(lastname)) {
+                        patterns.add(p.replace(lastname, 'lastname') + '@' + domainPart);
+                    }
+                }
+                continue;
+            }
+
+            const cFirst = nameParts[0];
+            const cLast = nameParts[nameParts.length - 1];
 
             let pattern = localPart;
-            pattern = pattern.replace(cFirst, 'firstname');
-            pattern = pattern.replace(cLast, 'lastname');
-            
-            if (pattern.includes('firstname') || pattern.includes('lastname')) {
+            // Use regex with word boundaries or careful replacement to avoid partial matches
+            // but for email patterns, simple replacement is often okay if we check for both
+            if (pattern.includes(cFirst) && pattern.includes(cLast)) {
+                pattern = pattern.replace(cFirst, 'firstname').replace(cLast, 'lastname');
                 patterns.add(pattern + '@' + domainPart);
+            } else {
+                // Fallback: check if initials are used
+                const fi = cFirst[0];
+                const li = cLast[0];
+                let p2 = localPart;
+                let found = false;
+                if (p2.includes(cFirst) && p2.includes(li)) {
+                    p2 = p2.replace(cFirst, 'firstname').replace(li, 'l');
+                    found = true;
+                } else if (p2.includes(fi) && p2.includes(cLast)) {
+                    p2 = p2.replace(fi, 'f').replace(cLast, 'lastname');
+                    found = true;
+                }
+                if (found) patterns.add(p2 + '@' + domainPart);
             }
+        }
+
+        // If no patterns found from contacts, add a default one as fallback
+        if (patterns.size === 0 && domains.length > 0) {
+            debug += `No patterns detected from contacts, adding default fallback.\n`;
+            patterns.add('firstname.lastname@' + domains[0]);
         }
 
         debug += `Identified patterns: ${Array.from(patterns).join(', ')}\n`;
@@ -93,17 +122,14 @@ export async function handleDbStart(companyName, fullName) {
             let constructed = patternLocal;
             constructed = constructed.replace('firstname', firstname);
             constructed = constructed.replace('lastname', lastname);
-            
-            // Handle initials if the pattern used them
-            if (patternLocal.includes(firstname.charAt(0)) && !patternLocal.includes('firstname')) {
-                constructed = constructed.replace(firstname.charAt(0), firstname.charAt(0));
-            }
-            if (patternLocal.includes(lastname.charAt(0)) && !patternLocal.includes('lastname')) {
-                constructed = constructed.replace(lastname.charAt(0), lastname.charAt(0));
-            }
+            constructed = constructed.replace(/\bf\b/g, firstname[0]);
+            constructed = constructed.replace(/\bl\b/g, lastname[0]);
 
             patternMatches.push(`${constructed}@${domain}`);
         }
+    } else if (domains.length > 0) {
+        // Fallback if no fullName but we have domains
+        patternMatches.push(`firstname.lastname@${domains[0]}`);
     }
 
     return createJsonResponse({ 
@@ -273,9 +299,14 @@ export async function handleGetEmailExamples(req) {
     }
 
     const promptText = `
-    Find up to 20 example email addresses for the domain "${domainName}". 
-    Focus specifically on HR, recruiters, or management if possible. 
-    If you don't find specific ones, return any valid looking emails for that domain.
+    Find up to 20 REAL email addresses for the domain "${domainName}". 
+    
+    CRITICAL INSTRUCTIONS:
+    1. DO NOT guess or make up email addresses. 
+    2. ONLY return emails that you are confident exist based on your training data or common public knowledge.
+    3. Focus specifically on HR, recruiters, or management if possible. 
+    4. If you are unsure about an email, DO NOT include it.
+    5. Search your internal knowledge for mentions of this domain in public directories, job postings, or company websites.
     
     Return the result as a JSON array of strings (the email addresses).
     If nothing is found, return an empty array [].
