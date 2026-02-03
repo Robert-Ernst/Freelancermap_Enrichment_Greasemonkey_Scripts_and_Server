@@ -66,6 +66,16 @@ const ROUTES = [
         handler: handleLookupEmailsByDomain,
     },
     {
+        pattern: new URLPattern({ pathname: "/dbStart" }),
+        method: "POST",
+        handler: async (req) => {
+            const body = await req.json();
+            const { companyName, fullName } = body;
+            const { handleDbStart } = await import("./gemini_requests.js");
+            return await handleDbStart(companyName, fullName);
+        },
+    },
+    {
         pattern: new URLPattern({ pathname: "/verifyEmail" }),
         handler: emailVerifyHandler, // Handles any method, or you can specify "GET"
     },

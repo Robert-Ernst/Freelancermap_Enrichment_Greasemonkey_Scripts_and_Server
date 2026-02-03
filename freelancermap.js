@@ -48,7 +48,7 @@ function getProjectInfo() {
         return { fullName: fullName, companyName: companyName, projectName: projectName };
     }
 
-    const companyElement = document.querySelector('[data-id=project-show-company-link]')
+    const companyElement = document.querySelector('[data-id=project-show-company-link]') || document.querySelector('.project-body-info-title.mg-b-text-label-highlight').nextSibling
     const contactElement = document.querySelector('.info-item:nth-child(2) > div:nth-child(2)');
     const projectElement = document.querySelector('.h2.mg-b-display-m');
 
@@ -794,6 +794,7 @@ function runPageSpecificLogic() {
         createLookupContactButton();
         createFindDomainsDBButton();
         createFindDomainsGeminiButton();
+        createDbStartButton();
         createListAllButton();
         addCopyButtons();
     }
@@ -801,6 +802,47 @@ function runPageSpecificLogic() {
         createFilterHeaderbutton();
         highlightVisitedCards();
     }
+}
+
+function createDbStartButton() {
+    const containers = getOrCreateButtonContainers();
+    if (!containers || document.getElementById('db-start-button')) return;
+
+    const btn = document.createElement('button');
+    btn.id = 'db-start-button';
+    btn.textContent = 'DB: Start';
+    btn.style = 'padding: 8px 15px; background-color: #28a745; color: white; border: none; border-radius: 4px; cursor: pointer;';
+    btn.addEventListener('click', () => {
+        const { companyName, fullName } = getProjectInfo();
+        const aiFoundEmailsDiv = document.getElementById('ai-found-emails');
+        const verifyInput = document.getElementById('ai-verify-input');
+        
+        logToDebugColumn(`DB: Start - Searching for ${companyName}...`);
+        GM_xmlhttpRequest({
+            method: "POST",
+            url: "http://localhost:26389/dbStart",
+            headers: { "Content-Type": "application/json" },
+            data: JSON.stringify({ companyName, fullName }),
+            onload: (res) => {
+                try {
+                    const result = JSON.parse(res.responseText);
+                    if (result.debug) {
+                        logToDebugColumn(result.debug);
+                    }
+                    if (aiFoundEmailsDiv && result.emails) {
+                        aiFoundEmailsDiv.innerHTML = result.emails.join('<br>');
+                    }
+                    if (verifyInput && result.patternMatches) {
+                        verifyInput.value = result.patternMatches.join('\n');
+                    }
+                } catch (e) {
+                    logToDebugColumn(`Error parsing response: ${e.message}`);
+                }
+            },
+            onerror: (err) => logToDebugColumn(`Network error: ${err.statusText}`)
+        });
+    });
+    containers.db.appendChild(btn);
 }
 
 // --- Entry Point ---

@@ -33,6 +33,86 @@ export async function guessEmailPattern(displayName, domainName) {
     }
 }
 
+export async function handleDbStart(companyName, fullName) {
+    let debug = `DB: Start for ${companyName}\n`;
+    const domains = await findCompanyDomain(companyName);
+    
+    if (!domains || domains.length === 0) {
+        debug += `No domains found for company: ${companyName}\n`;
+        return createJsonResponse({ emails: [], patternMatches: [], debug });
+    }
+
+    debug += `Found domains: ${domains.join(', ')}\n`;
+    
+    let allEmails = [];
+    let allContacts = [];
+    for (const domain of domains) {
+        const contacts = await findEmailsByDomain(domain);
+        allContacts = allContacts.concat(contacts);
+        const emails = contacts.map(c => c.email);
+        allEmails = [...new Set([...allEmails, ...emails])];
+    }
+
+    debug += `Found ${allEmails.length} unique emails.\n`;
+
+    const patternMatches = [];
+    if (fullName && allContacts.length > 0) {
+        const parts = fullName.trim().split(/\s+/);
+        const firstname = parts[0] ? parts[0].toLowerCase() : '';
+        const lastname = parts.length > 1 ? parts[parts.length - 1].toLowerCase() : '';
+        
+        debug += `Analyzing patterns for ${fullName} (fn: ${firstname}, ln: ${lastname})\n`;
+
+        const patterns = new Set();
+        for (const contact of allContacts) {
+            const email = contact.email.toLowerCase();
+            const name = contact.name.toLowerCase();
+            const localPart = email.split('@')[0];
+            const domainPart = email.split('@')[1];
+            
+            const nameParts = name.split(/\s+/);
+            const cFirst = nameParts[0] || '';
+            const cLast = nameParts[nameParts.length - 1] || '';
+            
+            if (!cFirst || !cLast) continue;
+
+            let pattern = localPart;
+            pattern = pattern.replace(cFirst, 'firstname');
+            pattern = pattern.replace(cLast, 'lastname');
+            
+            if (pattern.includes('firstname') || pattern.includes('lastname')) {
+                patterns.add(pattern + '@' + domainPart);
+            }
+        }
+
+        debug += `Identified patterns: ${Array.from(patterns).join(', ')}\n`;
+
+        for (const pattern of patterns) {
+            const domain = pattern.split('@')[1];
+            const patternLocal = pattern.split('@')[0];
+            let constructed = patternLocal;
+            constructed = constructed.replace('firstname', firstname);
+            constructed = constructed.replace('lastname', lastname);
+            
+            // Handle initials if the pattern used them
+            if (patternLocal.includes(firstname.charAt(0)) && !patternLocal.includes('firstname')) {
+                constructed = constructed.replace(firstname.charAt(0), firstname.charAt(0));
+            }
+            if (patternLocal.includes(lastname.charAt(0)) && !patternLocal.includes('lastname')) {
+                constructed = constructed.replace(lastname.charAt(0), lastname.charAt(0));
+            }
+
+            patternMatches.push(`${constructed}@${domain}`);
+        }
+    }
+
+    return createJsonResponse({ 
+        emails: allEmails, 
+        patternMatches: [...new Set(patternMatches)], 
+        debug 
+    });
+}
+
 /**
  * Orchestrates the email finding logic by checking local history first.
  */
