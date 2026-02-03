@@ -45,14 +45,16 @@ const API_POOL = [
     url: "https://api.hunter.io/v2/email-verifier",
     key: HUNTER_API_KEY,
     remaining: 25,
-    call: callHunterApi
+    call: callHunterApi,
+    status: "enabled"
   },
   { 
     provider: "ZeroBounce", 
     url: "https://api.zerobounce.net/v2/validate", 
     key: ZEROBOUNCE_API_KEY,
     remaining: 100,
-    call: callZeroBounceApi
+    call: callZeroBounceApi,
+    status: "disabled"
   }
   // provider: "Verifalia",
   // provider: "Email Hippo",
@@ -68,11 +70,16 @@ export async function handler(req) {
   }
   
   // Find the first available key that still has remaining
-  // Filter out accounts where the API key is not set
-  const configuredAccounts = API_POOL.filter(a => a.key !== undefined && a.key !== null);
+  // Filter out accounts where the API key is not set or provider is not enabled
+  const configuredAccounts = API_POOL.filter(a => 
+    a.key !== undefined && 
+    a.key !== null && 
+    a.key !== "" && 
+    a.status === "enabled"
+  );
 
-  // Find the first available key that still has remaining
-  const availableAccounts = API_POOL.filter(a => a.remaining > 0);
+  // Find the first available key that still has remaining among configured accounts
+  const availableAccounts = configuredAccounts.filter(a => a.remaining > 0);
   // Choose a random account 
   const account = availableAccounts[Math.floor(Math.random() * availableAccounts.length)];
 

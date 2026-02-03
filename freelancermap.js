@@ -188,9 +188,57 @@ function getOrCreateButtonContainers() {
     debugRow.id = 'ai-debug-row';
     debugRow.style = 'display: flex; flex-wrap: wrap; gap: 10px; width: 100%;';
 
+    const verifyRow = document.createElement('div');
+    verifyRow.id = 'ai-verify-row';
+    verifyRow.style = 'display: flex; flex-direction: column; gap: 5px; width: 100%; margin-top: 10px; position: relative; z-index: 1000;';
+    verifyRow.innerHTML = `
+        <textarea id="ai-verify-input" placeholder="Enter emails to verify (one per line)..." style="width: 100%; min-height: 80px; padding: 10px; border: 1px solid #ccc; border-radius: 4px; resize: vertical; font-family: monospace; box-sizing: border-box; display: block;"></textarea>
+        <button id="ai-verify-button" style="padding: 8px 15px; background-color: #ffc107; color: black; border: none; border-radius: 4px; cursor: pointer; font-weight: bold; align-self: flex-start; margin-top: 5px;">Verify Emails</button>
+    `;
+
     mainContainer.appendChild(dbRow);
     mainContainer.appendChild(geminiRow);
     mainContainer.appendChild(debugRow);
+    mainContainer.appendChild(verifyRow);
+
+    // Add event listener for verify button
+    verifyRow.querySelector('#ai-verify-button').addEventListener('click', async () => {
+        const input = document.getElementById('ai-verify-input');
+        const emails = input.value.split('\n').map(e => e.trim()).filter(e => e !== '');
+        const aiFoundEmailsDiv = document.getElementById('ai-found-emails');
+        
+        if (emails.length === 0) {
+            logToDebugColumn('No emails to verify.');
+            return;
+        }
+
+        logToDebugColumn(`Verifying ${emails.length} emails...`);
+        
+        for (const email of emails) {
+            logToDebugColumn(`Verifying: ${email}...`);
+            GM_xmlhttpRequest({
+                method: "GET",
+                url: `http://localhost:26389/verifyEmail?email=${encodeURIComponent(email)}`,
+                onload: (res) => {
+                    try {
+                        const result = JSON.parse(res.responseText);
+                        logToDebugColumn(`Result for ${email}: ${result.isValid ? 'VALID' : 'INVALID'} (${result.provider})`);
+                        if (result.isValid && aiFoundEmailsDiv) {
+                            // If valid, add to found emails if not already there
+                            const existing = aiFoundEmailsDiv.innerHTML.split('<br>').filter(e => e.trim() !== '');
+                            if (!existing.includes(email)) {
+                                existing.push(email);
+                                aiFoundEmailsDiv.innerHTML = existing.join('<br>');
+                            }
+                        }
+                    } catch (e) {
+                        logToDebugColumn(`Error verifying ${email}: ${e.message}`);
+                    }
+                },
+                onerror: (err) => logToDebugColumn(`Network error verifying ${email}: ${err.statusText}`)
+            });
+        }
+    });
 
     // Insert before found emails div if it exists, otherwise at the end of projectBodyInfo
     const emailsDiv = document.getElementById('ai-emails-div');
@@ -284,8 +332,8 @@ function createFindPatternButton() {
                     const result = JSON.parse(res.responseText);
                     if (aiFoundEmailsDiv) {
                         if (result && result.length > 0) {
-                            const allResults = [...new Set([...existingEntries, ...result])];
-                            aiFoundEmailsDiv.innerHTML = allResults.join('<br>');
+                            // Replace all text in Found Emails field as requested
+                            aiFoundEmailsDiv.innerHTML = result.join('<br>');
                         } else {
                             logToDebugColumn('No patterns found.');
                         }
