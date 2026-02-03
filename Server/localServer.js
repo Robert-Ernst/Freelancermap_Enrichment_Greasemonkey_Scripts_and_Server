@@ -1,7 +1,15 @@
+import "https://deno.land/std@0.211.0/dotenv/load.ts";
+
 import { 
     handleFindEmailFromCompanyPattern, 
     handleFreelancerMapButton, 
-    handleFreelancerMapDebug 
+    handleFreelancerMapDebug,
+    handleLookupContact,
+    handleFindCompanyDomainDB,
+    handleFindCompanyDomainGemini,
+    handleGetEmailExamples,
+    handleListAllEntries,
+    handleLookupEmailsByDomain
 } from "./gemini_requests.js";
 import { handler as emailVerifyHandler } from "./emailVerifyAPICycler.js";
 
@@ -26,6 +34,36 @@ const ROUTES = [
         pattern: new URLPattern({ pathname: "/fromFreelancerMapTampermonkeyButtonDebug" }),
         method: "POST",
         handler: handleFreelancerMapDebug,
+    },
+    {
+        pattern: new URLPattern({ pathname: "/lookupContact" }),
+        method: "POST",
+        handler: handleLookupContact,
+    },
+    {
+        pattern: new URLPattern({ pathname: "/findCompanyDomainDB" }),
+        method: "POST",
+        handler: handleFindCompanyDomainDB,
+    },
+    {
+        pattern: new URLPattern({ pathname: "/findCompanyDomainGemini" }),
+        method: "POST",
+        handler: handleFindCompanyDomainGemini,
+    },
+    {
+        pattern: new URLPattern({ pathname: "/getEmailExamples" }),
+        method: "POST",
+        handler: handleGetEmailExamples,
+    },
+    {
+        pattern: new URLPattern({ pathname: "/listAllEntries" }),
+        method: "POST",
+        handler: handleListAllEntries,
+    },
+    {
+        pattern: new URLPattern({ pathname: "/lookupEmailsByDomain" }),
+        method: "POST",
+        handler: handleLookupEmailsByDomain,
     },
     {
         pattern: new URLPattern({ pathname: "/verifyEmail" }),

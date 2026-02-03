@@ -10,6 +10,8 @@
 // @icon         https://www.google.com/s2/favicons?sz=64&domain=https://www.freelancermap.com
 // @grant        GM_setValue
 // @grant        GM_getValue
+// @grant        GM_addStyle
+// @grant        GM_xmlhttpRequest
 // @run-at       document-end
 // ==/UserScript==
 
@@ -84,25 +86,98 @@ function CreateFoundEmailsDiv() {
 
     targetElement.style.setProperty('margin', '0', 'important');
 
-    const pageText = document.body.innerText;
-    const foundEmails = extractEmails(pageText);
-
     const emailsDiv = document.createElement('div');
     emailsDiv.id = 'ai-emails-div';
-    emailsDiv.style = 'width: 100%; margin-top: 20px; padding: 15px 0; border-top: 1px solid #eee; clear: both;';
-    emailsDiv.innerHTML = `
+    emailsDiv.style = 'width: 100%; margin-top: 20px; padding: 15px 0; border-top: 1px solid #eee; clear: both; display: flex; gap: 20px;';
+    
+    // Column 1: Found Emails
+    const resultsCol = document.createElement('div');
+    resultsCol.id = 'ai-results-column';
+    resultsCol.style = 'flex: 1; min-width: 0; max-width: 300px;';
+    resultsCol.innerHTML = `
         <div class="project-body-info-title mg-b-text-label-highlight">Found Emails</div>
-        <div>${foundEmails.length > 0 ? foundEmails.join('<br>') : 'No emails found on page'}</div>
+        <div id="ai-found-emails"></div>
     `;
-    const aiFoundEmailsDiv = document.createElement('div');
-    aiFoundEmailsDiv.id = 'ai-found-emails';
-    emailsDiv.appendChild(aiFoundEmailsDiv);
+
+    // Column 2: Debug Output
+    const debugCol = document.createElement('div');
+    debugCol.id = 'ai-debug-column';
+    debugCol.style = 'flex: 1; min-width: 0; border-left: 1px solid #eee; padding-left: 20px; font-family: monospace; font-size: 12px; max-height: 400px; overflow-y: auto;';
+    debugCol.innerHTML = `
+        <div class="project-body-info-title mg-b-text-label-highlight">Debug Output</div>
+        <div id="ai-debug-content"></div>
+    `;
+
+    emailsDiv.appendChild(resultsCol);
+    emailsDiv.appendChild(debugCol);
+    
     targetElement.insertAdjacentElement('afterend', emailsDiv);
+
+    // Initial population from page text
+    const pageText = document.body.innerText;
+    const foundEmails = extractEmails(pageText);
+    const aiFoundEmailsDiv = document.getElementById('ai-found-emails');
+    if (foundEmails.length > 0 && aiFoundEmailsDiv) {
+        aiFoundEmailsDiv.innerHTML = foundEmails.join('<br>');
+    }
+}
+
+function logToDebugColumn(text) {
+    const debugContent = document.getElementById('ai-debug-content');
+    if (debugContent) {
+        const timestamp = new Date().toLocaleTimeString();
+        debugContent.innerHTML += `[${timestamp}] ${text}\n`;
+        debugContent.parentElement.scrollTop = debugContent.parentElement.scrollHeight;
+    }
+}
+
+function getOrCreateButtonContainers() {
+    let mainContainer = document.getElementById('ai-button-main-container');
+    if (mainContainer) {
+        return {
+            db: document.getElementById('ai-db-row'),
+            gemini: document.getElementById('ai-gemini-row'),
+            debug: document.getElementById('ai-debug-row')
+        };
+    }
+
+    const projectBodyInfo = document.querySelector('.project-body-info');
+    if (!projectBodyInfo) return null;
+
+    mainContainer = document.createElement('div');
+    mainContainer.id = 'ai-button-main-container';
+    mainContainer.style = 'display: flex; flex-direction: column; gap: 10px; margin-top: 0px; padding: 15px 0; border-top: 1px solid #eee; width: 100%;';
+
+    const dbRow = document.createElement('div');
+    dbRow.id = 'ai-db-row';
+    dbRow.style = 'display: flex; flex-wrap: wrap; gap: 10px; width: 100%;';
+    
+    const geminiRow = document.createElement('div');
+    geminiRow.id = 'ai-gemini-row';
+    geminiRow.style = 'display: flex; flex-wrap: wrap; gap: 10px; width: 100%;';
+
+    const debugRow = document.createElement('div');
+    debugRow.id = 'ai-debug-row';
+    debugRow.style = 'display: flex; flex-wrap: wrap; gap: 10px; width: 100%;';
+
+    mainContainer.appendChild(dbRow);
+    mainContainer.appendChild(geminiRow);
+    mainContainer.appendChild(debugRow);
+
+    // Insert before found emails div if it exists, otherwise at the end of projectBodyInfo
+    const emailsDiv = document.getElementById('ai-emails-div');
+    if (emailsDiv) {
+        emailsDiv.parentNode.insertBefore(mainContainer, emailsDiv);
+    } else {
+        projectBodyInfo.appendChild(mainContainer);
+    }
+    
+    return { db: dbRow, gemini: geminiRow, debug: debugRow };
 }
 
 function createGetEmailbutton() {
-    const projectBodyInfo = document.querySelector('.project-body-info');
-    if (!projectBodyInfo || document.getElementById('ai-get-email-button')) return;
+    const containers = getOrCreateButtonContainers();
+    if (!containers || document.getElementById('ai-get-email-button')) return;
 
     const contactPersonElement = document.querySelector('.info-item:nth-child(2) > div:nth-child(2)');
     const companyNameElement = document.querySelector('.info-item:nth-child(1) > div:nth-child(2)');
@@ -111,10 +186,11 @@ function createGetEmailbutton() {
 
     const getEmailButton = document.createElement('button');
     getEmailButton.id = 'ai-get-email-button';
-    getEmailButton.textContent = 'Get email (AI)';
-    getEmailButton.style = 'margin-top: 10px; padding: 8px 15px; background-color: #007bff; color: white; border: none; border-radius: 4px; cursor: pointer; margin-right: 10px;';
+    getEmailButton.textContent = 'Gemini: Get email';
+    getEmailButton.style = 'padding: 8px 15px; background-color: #007bff; color: white; border: none; border-radius: 4px; cursor: pointer;';
     getEmailButton.addEventListener('click', async () => {
         const aiFoundEmailsDiv = document.getElementById('ai-found-emails');
+        logToDebugColumn(`Requesting email for ${fullName} at ${companyName}...`);
         GM_xmlhttpRequest({
             method: "POST",
             url: "http://localhost:26389/fromFreelancerMapTampermonkeyButton",
@@ -122,26 +198,29 @@ function createGetEmailbutton() {
             data: JSON.stringify({ fullName, companyName }),
             onload: function (response) {
                 try {
+                    logToDebugColumn(`Server response: ${response.responseText}`);
                     const result = JSON.parse(response.responseText);
                     if (aiFoundEmailsDiv) {
                         if (result && result.length > 0) {
-                            aiFoundEmailsDiv.innerHTML = 'AI Found: ' + result.join('<br>');
+                            aiFoundEmailsDiv.innerHTML = result.join('<br>');
                         } else {
-                            aiFoundEmailsDiv.innerHTML = 'AI Found: No email found.';
+                            aiFoundEmailsDiv.innerHTML = '';
+                            logToDebugColumn('No email found by Gemini.');
                         }
                     }
                 } catch (e) {
-                    console.error('Error parsing AI response:', e);
+                    logToDebugColumn(`Error parsing response: ${e.message}`);
                 }
-            }
+            },
+            onerror: (err) => logToDebugColumn(`Network error: ${err.statusText}`)
         });
     });
-    projectBodyInfo.appendChild(getEmailButton);
+    containers.gemini.appendChild(getEmailButton);
 }
 
 function createDebugButton() {
-    const projectBodyInfo = document.querySelector('.project-body-info');
-    if (!projectBodyInfo || document.getElementById('ai-debug-button')) return;
+    const containers = getOrCreateButtonContainers();
+    if (!containers || document.getElementById('ai-debug-button')) return;
 
     const contactPersonElement = document.querySelector('.info-item:nth-child(2) > div:nth-child(2)');
     const companyNameElement = document.querySelector('.info-item:nth-child(1) > div:nth-child(2)');
@@ -150,10 +229,263 @@ function createDebugButton() {
 
     const debugButton = document.createElement('button');
     debugButton.id = 'ai-debug-button';
-    debugButton.textContent = 'Debug (AI)';
-    debugButton.style = 'margin-top: 10px; padding: 8px 15px; background-color: #6c757d; color: white; border: none; border-radius: 4px; cursor: pointer;';
-    debugButton.addEventListener('click', () => console.log('Debug:', fullName, companyName));
-    projectBodyInfo.appendChild(debugButton);
+    debugButton.textContent = 'Debug';
+    debugButton.style = 'padding: 8px 15px; background-color: #6c757d; color: white; border: none; border-radius: 4px; cursor: pointer;';
+    debugButton.addEventListener('click', () => {
+        logToDebugColumn(`Debug info: Name="${fullName}", Company="${companyName}"`);
+        console.log('Debug:', fullName, companyName);
+    });
+    containers.debug.appendChild(debugButton);
+}
+
+function createFindPatternButton() {
+    const containers = getOrCreateButtonContainers();
+    if (!containers || document.getElementById('ai-find-pattern-button')) return;
+
+    const contactPersonElement = document.querySelector('.info-item:nth-child(2) > div:nth-child(2)');
+    const companyNameElement = document.querySelector('.info-item:nth-child(1) > div:nth-child(2)');
+    const fullName = contactPersonElement ? contactPersonElement.innerText.trim() : '';
+    const companyName = companyNameElement ? companyNameElement.innerText.trim() : '';
+
+    const btn = document.createElement('button');
+    btn.id = 'ai-find-pattern-button';
+    btn.textContent = 'Gemini: Find Pattern';
+    btn.style = 'padding: 8px 15px; background-color: #007bff; color: white; border: none; border-radius: 4px; cursor: pointer;';
+    btn.addEventListener('click', () => {
+        const aiFoundEmailsDiv = document.getElementById('ai-found-emails');
+        
+        // Get existing entries from the field as context
+        const existingEntries = aiFoundEmailsDiv ? aiFoundEmailsDiv.innerHTML.split('<br>').filter(e => e.trim() !== '') : [];
+        
+        logToDebugColumn(`Requesting patterns for ${companyName} using ${existingEntries.length} examples...`);
+        GM_xmlhttpRequest({
+            method: "POST",
+            url: "http://localhost:26389/findEmailFromCompanyPattern",
+            headers: { "Content-Type": "application/json" },
+            data: JSON.stringify({ companyName, fullName, examples: existingEntries }),
+            onload: (res) => {
+                try {
+                    logToDebugColumn(`Server response: ${res.responseText}`);
+                    const result = JSON.parse(res.responseText);
+                    if (aiFoundEmailsDiv) {
+                        if (result && result.length > 0) {
+                            // Merge existing entries with new results, avoiding duplicates
+                            const allResults = [...new Set([...existingEntries, ...result])];
+                            aiFoundEmailsDiv.innerHTML = allResults.join('<br>');
+                        } else {
+                            logToDebugColumn('No patterns found.');
+                        }
+                    }
+                } catch (e) {
+                    logToDebugColumn(`Error parsing response: ${e.message}`);
+                }
+            },
+            onerror: (err) => logToDebugColumn(`Network error: ${err.statusText}`)
+        });
+    });
+    containers.gemini.appendChild(btn);
+}
+
+function createGetEmailExamplesButton() {
+    const containers = getOrCreateButtonContainers();
+    if (!containers || document.getElementById('gemini-get-email-examples-button')) return;
+
+    const btn = document.createElement('button');
+    btn.id = 'gemini-get-email-examples-button';
+    btn.textContent = 'Gemini: Get email examples';
+    btn.style = 'padding: 8px 15px; background-color: #007bff; color: white; border: none; border-radius: 4px; cursor: pointer;';
+    btn.addEventListener('click', () => {
+        const aiFoundEmailsDiv = document.getElementById('ai-found-emails');
+        
+        // Send entire content as context to backend
+        const context = aiFoundEmailsDiv ? aiFoundEmailsDiv.innerText : "";
+        
+        if (!context.trim()) {
+            logToDebugColumn("Found Emails field is empty. Please run 'Find Domains' or 'Get Email' first.");
+            return;
+        }
+
+        logToDebugColumn(`Requesting email examples. Backend will extract domain from context...`);
+        GM_xmlhttpRequest({
+            method: "POST",
+            url: "http://localhost:26389/getEmailExamples",
+            headers: { "Content-Type": "application/json" },
+            data: JSON.stringify({ context }),
+            onload: (res) => {
+                try {
+                    logToDebugColumn(`Server response: ${res.responseText}`);
+                    const result = JSON.parse(res.responseText);
+                    if (aiFoundEmailsDiv) {
+                        if (result && result.length > 0) {
+                            // Merge with existing content, treating examples as new entries
+                            const existingEntries = aiFoundEmailsDiv.innerHTML.split('<br>').filter(e => e.trim() !== '');
+                            const allResults = [...new Set([...existingEntries, ...result])];
+                            aiFoundEmailsDiv.innerHTML = allResults.join('<br>');
+                        } else {
+                            logToDebugColumn('No email examples found.');
+                        }
+                    }
+                } catch (e) {
+                    logToDebugColumn(`Error parsing response: ${e.message}`);
+                }
+            },
+            onerror: (err) => logToDebugColumn(`Network error: ${err.statusText}`)
+        });
+    });
+    containers.gemini.appendChild(btn);
+}
+
+function createLookupContactButton() {
+    const containers = getOrCreateButtonContainers();
+    if (!containers || document.getElementById('db-lookup-contact-button')) return;
+
+    const contactPersonElement = document.querySelector('.info-item:nth-child(2) > div:nth-child(2)');
+    const fullName = contactPersonElement ? contactPersonElement.innerText.trim() : '';
+
+    const btn = document.createElement('button');
+    btn.id = 'db-lookup-contact-button';
+    btn.textContent = 'DB: Lookup Contact';
+    btn.style = 'padding: 8px 15px; background-color: #28a745; color: white; border: none; border-radius: 4px; cursor: pointer;';
+    btn.addEventListener('click', () => {
+        const aiFoundEmailsDiv = document.getElementById('ai-found-emails');
+        logToDebugColumn(`Looking up contact in DB: ${fullName}...`);
+        GM_xmlhttpRequest({
+            method: "POST",
+            url: "http://localhost:26389/lookupContact",
+            headers: { "Content-Type": "application/json" },
+            data: JSON.stringify({ fullName }),
+            onload: (res) => {
+                try {
+                    logToDebugColumn(`Server response: ${res.responseText}`);
+                    const result = JSON.parse(res.responseText);
+                    if (aiFoundEmailsDiv) {
+                        if (result && result.PrimaryEmail) {
+                            aiFoundEmailsDiv.innerHTML = 'DB Contact: ' + result.PrimaryEmail;
+                        } else {
+                            aiFoundEmailsDiv.innerHTML = '';
+                            logToDebugColumn('Contact not found in DB.');
+                        }
+                    }
+                } catch (e) {
+                    logToDebugColumn(`Error parsing response: ${e.message}`);
+                }
+            },
+            onerror: (err) => logToDebugColumn(`Network error: ${err.statusText}`)
+        });
+    });
+    containers.db.appendChild(btn);
+}
+
+function createFindDomainsDBButton() {
+    const containers = getOrCreateButtonContainers();
+    if (!containers || document.getElementById('db-find-domains-button')) return;
+
+    const companyNameElement = document.querySelector('.info-item:nth-child(1) > div:nth-child(2)');
+    const companyName = companyNameElement ? companyNameElement.innerText.trim() : '';
+
+    const btn = document.createElement('button');
+    btn.id = 'db-find-domains-button';
+    btn.textContent = 'DB: Find Domains';
+    btn.style = 'padding: 8px 15px; background-color: #28a745; color: white; border: none; border-radius: 4px; cursor: pointer;';
+    btn.addEventListener('click', () => {
+        const aiFoundEmailsDiv = document.getElementById('ai-found-emails');
+        logToDebugColumn(`Looking up domains in DB for: ${companyName}...`);
+        GM_xmlhttpRequest({
+            method: "POST",
+            url: "http://localhost:26389/findCompanyDomainDB",
+            headers: { "Content-Type": "application/json" },
+            data: JSON.stringify({ companyName }),
+            onload: (res) => {
+                try {
+                    logToDebugColumn(`Server response: ${res.responseText}`);
+                    const result = JSON.parse(res.responseText);
+                    if (aiFoundEmailsDiv) {
+                        if (result && result.length > 0) {
+                            aiFoundEmailsDiv.innerHTML = result.join('<br>');
+                        } else {
+                            aiFoundEmailsDiv.innerHTML = '';
+                            logToDebugColumn('No domains found in DB.');
+                        }
+                    }
+                } catch (e) {
+                    logToDebugColumn(`Error parsing response: ${e.message}`);
+                }
+            },
+            onerror: (err) => logToDebugColumn(`Network error: ${err.statusText}`)
+        });
+    });
+    containers.db.appendChild(btn);
+}
+
+function createFindDomainsGeminiButton() {
+    const containers = getOrCreateButtonContainers();
+    if (!containers || document.getElementById('gemini-find-domains-button')) return;
+
+    const companyNameElement = document.querySelector('.info-item:nth-child(1) > div:nth-child(2)');
+    const companyName = companyNameElement ? companyNameElement.innerText.trim() : '';
+
+    const btn = document.createElement('button');
+    btn.id = 'gemini-find-domains-button';
+    btn.textContent = 'Gemini: Find Domains';
+    btn.style = 'padding: 8px 15px; background-color: #007bff; color: white; border: none; border-radius: 4px; cursor: pointer;';
+    btn.addEventListener('click', () => {
+        const aiFoundEmailsDiv = document.getElementById('ai-found-emails');
+        logToDebugColumn(`Requesting domains from Gemini for: ${companyName}...`);
+        GM_xmlhttpRequest({
+            method: "POST",
+            url: "http://localhost:26389/findCompanyDomainGemini",
+            headers: { "Content-Type": "application/json" },
+            data: JSON.stringify({ companyName }),
+            onload: (res) => {
+                try {
+                    logToDebugColumn(`Server response: ${res.responseText}`);
+                    const result = JSON.parse(res.responseText);
+                    if (aiFoundEmailsDiv) {
+                        if (result && result.length > 0) {
+                            aiFoundEmailsDiv.innerHTML = result.join('<br>');
+                        } else {
+                            aiFoundEmailsDiv.innerHTML = '';
+                            logToDebugColumn('No domains found by Gemini.');
+                        }
+                    }
+                } catch (e) {
+                    logToDebugColumn(`Error parsing response: ${e.message}`);
+                }
+            },
+            onerror: (err) => logToDebugColumn(`Network error: ${err.statusText}`)
+        });
+    });
+    containers.gemini.appendChild(btn);
+}
+
+function createListAllButton() {
+    const containers = getOrCreateButtonContainers();
+    if (!containers || document.getElementById('db-list-all-button')) return;
+
+    const btn = document.createElement('button');
+    btn.id = 'db-list-all-button';
+    btn.textContent = 'DB: List All';
+    btn.style = 'padding: 8px 15px; background-color: #28a745; color: white; border: none; border-radius: 4px; cursor: pointer;';
+    btn.addEventListener('click', () => {
+        logToDebugColumn('Listing all DB entries...');
+        GM_xmlhttpRequest({
+            method: "POST",
+            url: "http://localhost:26389/listAllEntries",
+            headers: { "Content-Type": "application/json" },
+            onload: (res) => {
+                try {
+                    const result = JSON.parse(res.responseText);
+                    logToDebugColumn(`Found ${result.length} entries. See browser console for details.`);
+                    console.log('DB All Entries:', result);
+                    alert('Check console for all DB entries (' + result.length + ' found)');
+                } catch (e) {
+                    logToDebugColumn(`Error parsing response: ${e.message}`);
+                }
+            },
+            onerror: (err) => logToDebugColumn(`Network error: ${err.statusText}`)
+        });
+    });
+    containers.db.appendChild(btn);
 }
 
 function highlightVisitedCards() {
@@ -278,12 +610,28 @@ function createFilterHeaderbutton() {
     nav.appendChild(li);
 }
 
+function addGlobalStyles() {
+    GM_addStyle(`
+        @media (min-width: 768px) {
+            .project-body-info {
+                gap: 0 !important;
+            }
+        }
+    `);
+}
+
 function runPageSpecificLogic() {
     const url = window.location.href;
     if (url.includes('/project/')) {
+        CreateFoundEmailsDiv();
         createGetEmailbutton();
         createDebugButton();
-        CreateFoundEmailsDiv();
+        createFindPatternButton();
+        createGetEmailExamplesButton();
+        createLookupContactButton();
+        createFindDomainsDBButton();
+        createFindDomainsGeminiButton();
+        createListAllButton();
     }
     if (url.includes('it-projects.html')) {
         createFilterHeaderbutton();
@@ -295,6 +643,7 @@ function runPageSpecificLogic() {
 (function () {
     'use strict';
 
+    addGlobalStyles();
     const observer = new MutationObserver(() => {
         runPageSpecificLogic();
     });

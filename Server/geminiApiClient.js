@@ -49,15 +49,26 @@ export async function callGeminiApi(promptText) {
 
         if (!response.ok) {
             const errorData = await response.json().catch(() => response.text());
+            console.error("Gemini API error response:", response.status, response.statusText, errorData);
             throw new Error(`Gemini API request failed: ${response.status} ${response.statusText} - ${JSON.stringify(errorData)}`);
         }
 
         const data = await response.json();
-        // The Gemini API returns content in candidates[0].content.parts[0].text
-        // This text field should contain the JSON array we asked for.
-        return JSON.parse(data.candidates[0].content.parts[0].text);
+        if (data.candidates && data.candidates.length > 0 && data.candidates[0].content && data.candidates[0].content.parts && data.candidates[0].content.parts.length > 0) {
+            const text = data.candidates[0].content.parts[0].text;
+            console.log("Gemini API response text:", text);
+            try {
+                return JSON.parse(text);
+            } catch (parseError) {
+                console.error("Error parsing Gemini JSON response:", parseError.message, "Text:", text);
+                throw parseError;
+            }
+        } else {
+            console.error("Gemini API returned no candidates or unexpected structure:", JSON.stringify(data));
+            return [];
+        }
     } catch (error) {
-        console.error("Error calling Gemini API:", error);
+        console.error("Error calling Gemini API:", error.name, error.message);
         throw error; // Re-throw to be handled by the server
     }
 }

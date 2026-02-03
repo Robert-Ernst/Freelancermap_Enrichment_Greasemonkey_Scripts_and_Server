@@ -48,7 +48,7 @@ const dbPath = `${tempDir}/history.sqlite`;
 await Deno.copyFile(sourceDbPath, dbPath);
 
 
-async function listAllEntries() {
+export async function listAllEntries() {
 
   const sqlQuery = `
 SELECT 
@@ -80,15 +80,15 @@ FROM (
 
   if (code === 0) {
     const output = new TextDecoder().decode(stdout);
-    console.log(output);
+    return JSON.parse(output || "[]");
   } else {
     const error = new TextDecoder().decode(stderr);
     console.error(`Error: ${error}`);
+    return [];
   }
-
 }
 
-async function lookupContact(inputName) {
+export async function lookupContact(inputName) {
 
   const normalizedInput = inputName.replace(/,/g, ' ').replace(/\s+/g, ' ').trim();
   const parts = normalizedInput.split(" ");
@@ -122,7 +122,7 @@ async function lookupContact(inputName) {
     const rawOutput = new TextDecoder().decode(stdout).trim();
     if (!rawOutput || rawOutput === "[]") {
       console.log("");
-      return;
+      return null;
     }
 
     // Parse the EAV array: [{name: "PrimaryEmail", value: "..."}, ...]
@@ -133,21 +133,15 @@ async function lookupContact(inputName) {
       eavArray.map(item => [item.name, item.value])
     );
 
-    // 1. Show the whole merged output
-    console.log("--- Merged Contact Object ---");
-    console.log(JSON.stringify(mergedContact, null, 2));
-
-    // 2. Separate output with just the email
-    console.log("\n--- Primary Email ---");
-    console.log(mergedContact.PrimaryEmail || "Not found");
-
+    return mergedContact;
   } else {
     const error = new TextDecoder().decode(stderr);
     console.error(`Error: ${error}`);
+    return null;
   }
 }
 
-async function lookupEmailsByDomain(domainName) {
+export async function lookupEmailsByDomain(domainName) {
   const sqlQuery = `
     SELECT json_group_array(value)
     FROM properties
@@ -171,11 +165,12 @@ async function lookupEmailsByDomain(domainName) {
   } else {
     const error = new TextDecoder().decode(stderr);
     console.error(`Error: ${error}`);
+    return [];
   }
 }
 
 
-async function findCompanyDomain(companyName) {
+export async function findCompanyDomain(companyName) {
 
   // Trim and remove typical German company suffixes to isolate the core name
   let cleanedName = companyName.trim();
@@ -217,7 +212,7 @@ async function findCompanyDomain(companyName) {
 }
 
 
-async function findEmailsByDomain(domainName) {
+export async function findEmailsByDomain(domainName) {
   const sqlQuery = `
     SELECT 
         json_group_array(
@@ -256,5 +251,3 @@ async function findEmailsByDomain(domainName) {
     return [];
   }
 }
-
-lookupEmailsByDomain("hays.de")
