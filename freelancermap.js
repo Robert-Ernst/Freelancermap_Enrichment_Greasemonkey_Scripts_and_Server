@@ -511,35 +511,6 @@ function createFindDomainsGeminiButton() {
     containers.gemini.appendChild(btn);
 }
 
-function createListAllButton() {
-    const containers = getOrCreateButtonContainers();
-    if (!containers || document.getElementById('db-list-all-button')) return;
-
-    const btn = document.createElement('button');
-    btn.id = 'db-list-all-button';
-    btn.textContent = 'DB: List All';
-    btn.style = 'padding: 8px 15px; background-color: #28a745; color: white; border: none; border-radius: 4px; cursor: pointer;';
-    btn.addEventListener('click', () => {
-        logToDebugColumn('Listing all DB entries...');
-        GM_xmlhttpRequest({
-            method: "POST",
-            url: "http://localhost:26389/listAllEntries",
-            headers: { "Content-Type": "application/json" },
-            onload: (res) => {
-                try {
-                    const result = JSON.parse(res.responseText);
-                    logToDebugColumn(`Found ${result.length} entries. See browser console for details.`);
-                    console.log('DB All Entries:', result);
-                    alert('Check console for all DB entries (' + result.length + ' found)');
-                } catch (e) {
-                    logToDebugColumn(`Error parsing response: ${e.message}`);
-                }
-            },
-            onerror: (err) => logToDebugColumn(`Network error: ${err.statusText}`)
-        });
-    });
-    containers.db.appendChild(btn);
-}
 
 function highlightVisitedCards() {
     const visitedList = getVisited();

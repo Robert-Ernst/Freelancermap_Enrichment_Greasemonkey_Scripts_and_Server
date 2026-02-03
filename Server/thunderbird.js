@@ -47,47 +47,6 @@ const tempDir = await Deno.makeTempDir();
 const dbPath = `${tempDir}/history.sqlite`;
 await Deno.copyFile(sourceDbPath, dbPath);
 
-
-export async function listAllEntries() {
-
-  const sqlQuery = `
-SELECT 
-    json_group_array(
-        json_object(
-            'PrimaryEmail', PrimaryEmail,
-            'DisplayName', DisplayName
-        )
-    )
-FROM (
-    SELECT 
-        MAX(CASE WHEN name = 'PrimaryEmail' THEN value ELSE '' END) AS PrimaryEmail,
-        MAX(CASE WHEN name = 'DisplayName' THEN value ELSE '' END) AS DisplayName
-    FROM properties 
-    GROUP BY card
-);
-`;
-
-  const command = new Deno.Command("sqlite3", {
-    args: [
-      dbPath,
-      sqlQuery,
-    ],
-    stdout: "piped",
-    stderr: "piped",
-  });
-
-  const { code, stdout, stderr } = await command.output();
-
-  if (code === 0) {
-    const output = new TextDecoder().decode(stdout);
-    return JSON.parse(output || "[]");
-  } else {
-    const error = new TextDecoder().decode(stderr);
-    console.error(`Error: ${error}`);
-    return [];
-  }
-}
-
 export async function lookupContact(inputName) {
 
   const normalizedInput = inputName.replace(/,/g, ' ').replace(/\s+/g, ' ').trim();

@@ -3,8 +3,7 @@ import {
     findCompanyDomain, 
     findEmailsByDomain, 
     lookupContact, 
-    lookupEmailsByDomain, 
-    listAllEntries 
+    lookupEmailsByDomain 
 } from "./thunderbird.js";
 
 /**
@@ -380,14 +379,6 @@ export async function handleFindCompanyDomainGemini(req) {
         console.log("Gemini lookup failed to return a domain.");
     }
 
-    return createJsonResponse(result);
-}
-
-/**
- * Handler for listing all entries in the DB.
- */
-export async function handleListAllEntries(req) {
-    const result = await listAllEntries();
     return createJsonResponse(result);
 }
 
