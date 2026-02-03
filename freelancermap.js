@@ -417,7 +417,7 @@ function createLookupContactButton() {
                     const result = JSON.parse(res.responseText);
                     if (aiFoundEmailsDiv) {
                         if (result && result.PrimaryEmail) {
-                            aiFoundEmailsDiv.innerHTML = 'DB Contact: ' + result.PrimaryEmail;
+                            aiFoundEmailsDiv.innerHTML = result.PrimaryEmail;
                         } else {
                             aiFoundEmailsDiv.innerHTML = '';
                             logToDebugColumn('Contact not found in DB.');
@@ -636,6 +636,16 @@ function createFilterHeaderbutton() {
 
 function addGlobalStyles() {
     GM_addStyle(`
+        .project-show-single-page {
+            margin: 0 !important;
+            padding: 0 !important;
+        }
+        .project-show-header, .project-header {
+            margin: 0 !important;
+        }
+        .header-content {
+            padding: 0 !important;
+        }
         @media (min-width: 768px) {
             .project-body-info {
                 gap: 20px !important;
