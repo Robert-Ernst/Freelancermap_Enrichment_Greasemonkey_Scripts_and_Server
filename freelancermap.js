@@ -28,7 +28,36 @@ const STORAGE_KEY = 'freelancermap_visited_projects';
 const HIDDEN_KEY = 'freelancermap_hidden_projects';
 const KEYWORDS_KEY = 'freelancermap_filter_keywords';
 
+// --- Global Cache ---
+let fullName = '';
+let companyName = '';
+let projectName = '';
+let lastUrl = '';
+
 // --- Helper Functions ---
+function getProjectInfo() {
+    const currentUrl = window.location.href;
+    if (currentUrl !== lastUrl) {
+        fullName = '';
+        companyName = '';
+        projectName = '';
+        lastUrl = currentUrl;
+    }
+
+    if (fullName && companyName && projectName) {
+        return { fullName: fullName, companyName: companyName, projectName: projectName };
+    }
+
+    const companyElement = document.querySelector('[data-id=project-show-company-link]')
+    const contactElement = document.querySelector('.info-item:nth-child(2) > div:nth-child(2)');
+    const projectElement = document.querySelector('.h2.mg-b-display-m');
+
+    companyName = companyElement.innerText.replace(/Copy$/, '').trim();
+    fullName = contactElement.innerText.replace(/Copy$/, '').trim();
+    projectName = projectElement.innerText.replace(/Copy$/, '').trim();
+
+    return { fullName: fullName, companyName: companyName, projectName: projectName };
+}
 function getVisited() {
     return JSON.parse(GM_getValue(STORAGE_KEY, '[]'));
 }
@@ -125,8 +154,7 @@ function CreateFoundEmailsDiv() {
 function logToDebugColumn(text) {
     const debugContent = document.getElementById('ai-debug-content');
     if (debugContent) {
-        const timestamp = new Date().toLocaleTimeString();
-        debugContent.innerHTML += `[${timestamp}] ${text}\n`;
+        debugContent.innerHTML += `${text}\n`;
         debugContent.parentElement.scrollTop = debugContent.parentElement.scrollHeight;
     }
 }
@@ -179,16 +207,13 @@ function createGetEmailbutton() {
     const containers = getOrCreateButtonContainers();
     if (!containers || document.getElementById('ai-get-email-button')) return;
 
-    const contactPersonElement = document.querySelector('.info-item:nth-child(2) > div:nth-child(2)');
-    const companyNameElement = document.querySelector('.info-item:nth-child(1) > div:nth-child(2)');
-    const fullName = contactPersonElement ? contactPersonElement.innerText.trim() : '';
-    const companyName = companyNameElement ? companyNameElement.innerText.trim() : '';
-
     const getEmailButton = document.createElement('button');
     getEmailButton.id = 'ai-get-email-button';
     getEmailButton.textContent = 'Gemini: Get email';
     getEmailButton.style = 'padding: 8px 15px; background-color: #007bff; color: white; border: none; border-radius: 4px; cursor: pointer;';
     getEmailButton.addEventListener('click', async () => {
+        const { fullName, companyName } = getProjectInfo();
+        
         const aiFoundEmailsDiv = document.getElementById('ai-found-emails');
         logToDebugColumn(`Requesting email for ${fullName} at ${companyName}...`);
         GM_xmlhttpRequest({
@@ -222,18 +247,13 @@ function createDebugButton() {
     const containers = getOrCreateButtonContainers();
     if (!containers || document.getElementById('ai-debug-button')) return;
 
-    const contactPersonElement = document.querySelector('.info-item:nth-child(2) > div:nth-child(2)');
-    const companyNameElement = document.querySelector('.info-item:nth-child(1) > div:nth-child(2)');
-    const fullName = contactPersonElement ? contactPersonElement.innerText.trim() : '';
-    const companyName = companyNameElement ? companyNameElement.innerText.trim() : '';
-
     const debugButton = document.createElement('button');
     debugButton.id = 'ai-debug-button';
     debugButton.textContent = 'Debug';
     debugButton.style = 'padding: 8px 15px; background-color: #6c757d; color: white; border: none; border-radius: 4px; cursor: pointer;';
     debugButton.addEventListener('click', () => {
-        logToDebugColumn(`Debug info: Name="${fullName}", Company="${companyName}"`);
-        console.log('Debug:', fullName, companyName);
+        const { fullName, companyName } = getProjectInfo();
+        logToDebugColumn(`<br>Name: <br>${fullName}</b><br>Company: <br>${companyName}</b><br>Project: <br>${projectName}</b>`);
     });
     containers.debug.appendChild(debugButton);
 }
@@ -242,19 +262,14 @@ function createFindPatternButton() {
     const containers = getOrCreateButtonContainers();
     if (!containers || document.getElementById('ai-find-pattern-button')) return;
 
-    const contactPersonElement = document.querySelector('.info-item:nth-child(2) > div:nth-child(2)');
-    const companyNameElement = document.querySelector('.info-item:nth-child(1) > div:nth-child(2)');
-    const fullName = contactPersonElement ? contactPersonElement.innerText.trim() : '';
-    const companyName = companyNameElement ? companyNameElement.innerText.trim() : '';
-
     const btn = document.createElement('button');
     btn.id = 'ai-find-pattern-button';
     btn.textContent = 'Gemini: Find Pattern';
     btn.style = 'padding: 8px 15px; background-color: #007bff; color: white; border: none; border-radius: 4px; cursor: pointer;';
     btn.addEventListener('click', () => {
-        const aiFoundEmailsDiv = document.getElementById('ai-found-emails');
+        const { fullName, companyName } = getProjectInfo();
         
-        // Get existing entries from the field as context
+        const aiFoundEmailsDiv = document.getElementById('ai-found-emails');
         const existingEntries = aiFoundEmailsDiv ? aiFoundEmailsDiv.innerHTML.split('<br>').filter(e => e.trim() !== '') : [];
         
         logToDebugColumn(`Requesting patterns for ${companyName} using ${existingEntries.length} examples...`);
@@ -269,7 +284,6 @@ function createFindPatternButton() {
                     const result = JSON.parse(res.responseText);
                     if (aiFoundEmailsDiv) {
                         if (result && result.length > 0) {
-                            // Merge existing entries with new results, avoiding duplicates
                             const allResults = [...new Set([...existingEntries, ...result])];
                             aiFoundEmailsDiv.innerHTML = allResults.join('<br>');
                         } else {
@@ -296,8 +310,6 @@ function createGetEmailExamplesButton() {
     btn.style = 'padding: 8px 15px; background-color: #007bff; color: white; border: none; border-radius: 4px; cursor: pointer;';
     btn.addEventListener('click', () => {
         const aiFoundEmailsDiv = document.getElementById('ai-found-emails');
-        
-        // Send entire content as context to backend
         const context = aiFoundEmailsDiv ? aiFoundEmailsDiv.innerText : "";
         
         if (!context.trim()) {
@@ -317,7 +329,6 @@ function createGetEmailExamplesButton() {
                     const result = JSON.parse(res.responseText);
                     if (aiFoundEmailsDiv) {
                         if (result && result.length > 0) {
-                            // Merge with existing content, treating examples as new entries
                             const existingEntries = aiFoundEmailsDiv.innerHTML.split('<br>').filter(e => e.trim() !== '');
                             const allResults = [...new Set([...existingEntries, ...result])];
                             aiFoundEmailsDiv.innerHTML = allResults.join('<br>');
@@ -339,14 +350,12 @@ function createLookupContactButton() {
     const containers = getOrCreateButtonContainers();
     if (!containers || document.getElementById('db-lookup-contact-button')) return;
 
-    const contactPersonElement = document.querySelector('.info-item:nth-child(2) > div:nth-child(2)');
-    const fullName = contactPersonElement ? contactPersonElement.innerText.trim() : '';
-
     const btn = document.createElement('button');
     btn.id = 'db-lookup-contact-button';
     btn.textContent = 'DB: Lookup Contact';
     btn.style = 'padding: 8px 15px; background-color: #28a745; color: white; border: none; border-radius: 4px; cursor: pointer;';
     btn.addEventListener('click', () => {
+        const { fullName } = getProjectInfo();
         const aiFoundEmailsDiv = document.getElementById('ai-found-emails');
         logToDebugColumn(`Looking up contact in DB: ${fullName}...`);
         GM_xmlhttpRequest({
@@ -380,14 +389,12 @@ function createFindDomainsDBButton() {
     const containers = getOrCreateButtonContainers();
     if (!containers || document.getElementById('db-find-domains-button')) return;
 
-    const companyNameElement = document.querySelector('.info-item:nth-child(1) > div:nth-child(2)');
-    const companyName = companyNameElement ? companyNameElement.innerText.trim() : '';
-
     const btn = document.createElement('button');
     btn.id = 'db-find-domains-button';
     btn.textContent = 'DB: Find Domains';
     btn.style = 'padding: 8px 15px; background-color: #28a745; color: white; border: none; border-radius: 4px; cursor: pointer;';
     btn.addEventListener('click', () => {
+        const { companyName } = getProjectInfo();
         const aiFoundEmailsDiv = document.getElementById('ai-found-emails');
         logToDebugColumn(`Looking up domains in DB for: ${companyName}...`);
         GM_xmlhttpRequest({
@@ -421,14 +428,12 @@ function createFindDomainsGeminiButton() {
     const containers = getOrCreateButtonContainers();
     if (!containers || document.getElementById('gemini-find-domains-button')) return;
 
-    const companyNameElement = document.querySelector('.info-item:nth-child(1) > div:nth-child(2)');
-    const companyName = companyNameElement ? companyNameElement.innerText.trim() : '';
-
     const btn = document.createElement('button');
     btn.id = 'gemini-find-domains-button';
     btn.textContent = 'Gemini: Find Domains';
     btn.style = 'padding: 8px 15px; background-color: #007bff; color: white; border: none; border-radius: 4px; cursor: pointer;';
     btn.addEventListener('click', () => {
+        const { companyName } = getProjectInfo();
         const aiFoundEmailsDiv = document.getElementById('ai-found-emails');
         logToDebugColumn(`Requesting domains from Gemini for: ${companyName}...`);
         GM_xmlhttpRequest({
@@ -624,7 +629,9 @@ function addGlobalStyles() {
             border-radius: 4px;
             cursor: pointer;
             font-size: 12px;
-            margin-left: 10px;
+            margin-top: 5px;
+            display: block;
+            width: fit-content;
             transition: all 0.2s;
             color: black;
         }
@@ -640,32 +647,40 @@ function addGlobalStyles() {
 }
 
 function addCopyButtons() {
+    // If buttons already existing, do nothing
     if (document.getElementById('ai-copy-companyname') || document.getElementById('ai-copy-fullname')) return;
 
+    const { fullName, companyName } = getProjectInfo();
+    
+    // Selectors for company and contact person
+    const companyNameElement = document.querySelector('[data-id=project-show-company-link]')
     const contactPersonElement = document.querySelector('.info-item:nth-child(2) > div:nth-child(2)');
-    const companyNameElement = document.querySelector('.info-item:nth-child(1) > div:nth-child(2)');
 
-    if (!companyNameElement || !contactPersonElement) return;
+    if (companyNameElement) {
+        const btn_companyName_copy = document.createElement('button');
+        btn_companyName_copy.id = 'ai-copy-companyname';
+        btn_companyName_copy.className = 'ai-copy-btn';
+        btn_companyName_copy.textContent = 'Copy';
+        btn_companyName_copy.onclick = (e) => {
+            e.preventDefault();
+            const { companyName } = getProjectInfo();
+            navigator.clipboard.writeText(companyName);
+        };
+        companyNameElement.appendChild(btn_companyName_copy);
+    }
 
-    const btn_companyName_copy = document.createElement('button');
-    btn_companyName_copy.id = 'ai-copy-companyname';
-    btn_companyName_copy.className = 'ai-copy-btn';
-    btn_companyName_copy.textContent = 'Copy';
-    btn_companyName_copy.onclick = (e) => {
-        e.preventDefault();
-        navigator.clipboard.writeText(GM_getValue("current_company_name"));
-    };
-    companyNameElement.appendChild(btn_companyName_copy);
-
-    const btn_contactPerson_copy = document.createElement('button');
-    btn_contactPerson_copy.id = 'ai-copy-fullname';
-    btn_contactPerson_copy.className = 'ai-copy-btn';
-    btn_contactPerson_copy.textContent = 'Copy';
-    btn_contactPerson_copy.onclick = (e) => {
-        e.preventDefault();
-        navigator.clipboard.writeText(GM_getValue("current_contact_fullname"));
-    };
-    contactPersonElement.appendChild(btn_contactPerson_copy);
+    if (contactPersonElement) {
+        const btn_contactPerson_copy = document.createElement('button');
+        btn_contactPerson_copy.id = 'ai-copy-fullname';
+        btn_contactPerson_copy.className = 'ai-copy-btn';
+        btn_contactPerson_copy.textContent = 'Copy';
+        btn_contactPerson_copy.onclick = (e) => {
+            e.preventDefault();
+            const { fullName } = getProjectInfo();
+            navigator.clipboard.writeText(fullName);
+        };
+        contactPersonElement.appendChild(btn_contactPerson_copy);
+    }
 }
 
 function createWriteEmailButton() {
@@ -678,19 +693,7 @@ function createWriteEmailButton() {
     btn.style = 'padding: 8px 15px; background-color: #6c757d; color: white; border: none; border-radius: 4px; cursor: pointer;';
     btn.addEventListener('click', () => {
         const aiFoundEmailsDiv = document.getElementById('ai-found-emails');
-        
-        // Try multiple selectors for the project name
-        let projectName = "";
-        const selectors = ['h2.mg-b-display-m', 'h1', '.project-title', '.title'];
-        for (const selector of selectors) {
-            const el = document.querySelector(selector);
-            if (el && el.innerText.trim()) {
-                projectName = el.innerText.trim();
-                break;
-            }
-        }
-        
-        // Extract the first email found
+        const { projectName } = getProjectInfo();
         const content = aiFoundEmailsDiv ? aiFoundEmailsDiv.innerText : "";
         const emailMatch = content.match(/[\w.-]+@[\w.-]+\.[\w.-]+/);
         const recipient = emailMatch ? emailMatch[0] : "";
@@ -722,28 +725,22 @@ function createWriteEmailButton() {
 function runPageSpecificLogic() {
     const url = window.location.href;
     if (url.includes('/project/')) {
-        // Save project name
-        const projectNameElement = document.querySelector('h2.mg-b-display-m');
-        if (projectNameElement) {
-            const projectName = projectNameElement.innerText.trim();
+        const { fullName, companyName, projectName } = getProjectInfo();
+        if (projectName) {
             GM_setValue('current_project_name', projectName);
-            console.log('Saved project name:', projectName);
         }
 
-        // Save contact person and company name
-        const contactPersonElement = document.querySelector('.info-item:nth-child(2) > div:nth-child(2)');
-        const companyNameElement = document.querySelector('.info-item:nth-child(1) > div:nth-child(2)');
-        if (contactPersonElement) {
-            GM_setValue('current_contact_fullname', contactPersonElement.innerText.trim().slice(0, -4));
+        if (fullName) {
+            GM_setValue('current_contact_fullname', fullName);
         }
-        if (companyNameElement) {
-            GM_setValue('current_company_name', companyNameElement.innerText.trim().slice(0, -4));
+        if (companyName) {
+            GM_setValue('current_company_name', companyName);
         }
 
         CreateFoundEmailsDiv();
         createGetEmailbutton();
         createDebugButton();
-        createWriteEmailButton(); // Add the new button
+        createWriteEmailButton();
         createFindPatternButton();
         createGetEmailExamplesButton();
         createLookupContactButton();
@@ -761,14 +758,11 @@ function runPageSpecificLogic() {
 // --- Entry Point ---
 (function () {
     'use strict';
-
     addGlobalStyles();
     let isRunning = false;
     const observer = new MutationObserver(() => {
         if (isRunning) return;
         isRunning = true;
-        
-        // Use a small timeout to batch multiple mutations and prevent rapid re-triggering
         setTimeout(() => {
             try {
                 runPageSpecificLogic();
@@ -777,7 +771,6 @@ function runPageSpecificLogic() {
             }
         }, 100);
     });
-
     observer.observe(document.body, { childList: true, subtree: true });
     runPageSpecificLogic();
 })();
