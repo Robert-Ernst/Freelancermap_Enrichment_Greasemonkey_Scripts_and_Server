@@ -623,17 +623,25 @@ function addGlobalStyles() {
             }
         }
         .ai-copy-btn {
-            padding: 4px 8px;
-            background-color: #f8f9fa;
-            border: 1px solid #ddd;
-            border-radius: 4px;
+            display: none;
+        }
+        .ai-clickable-info {
             cursor: pointer;
-            font-size: 12px;
-            margin-top: 5px;
+            transition: background-color 0.2s;
+            padding: 2px 4px;
+            border-radius: 4px;
+        }
+        .ai-clickable-info:hover {
+            background-color: rgba(0, 123, 255, 0.1);
+        }
+        .ai-clickable-info:active {
+            background-color: rgba(0, 123, 255, 0.2);
+        }
+        .ai-large-text {
+            font-size: 24px !important;
+            font-weight: bold !important;
             display: block;
-            width: fit-content;
-            transition: all 0.2s;
-            color: black;
+            margin-bottom: 5px;
         }
         .ai-copy-btn:hover {
             background-color: #e2e6ea;
@@ -647,39 +655,50 @@ function addGlobalStyles() {
 }
 
 function addCopyButtons() {
-    // If buttons already existing, do nothing
-    if (document.getElementById('ai-copy-companyname') || document.getElementById('ai-copy-fullname')) return;
-
-    const { fullName, companyName } = getProjectInfo();
+    // This function now handles making elements clickable for copying instead of adding buttons
+    const { fullName, companyName, projectName } = getProjectInfo();
     
     // Selectors for company and contact person
-    const companyNameElement = document.querySelector('[data-id=project-show-company-link]')
+    const companyNameElement = document.querySelector('[data-id=project-show-company-link]') ||
+                               document.querySelector('.info-item:nth-child(1) > div:nth-child(2)');
     const contactPersonElement = document.querySelector('.info-item:nth-child(2) > div:nth-child(2)');
 
-    if (companyNameElement) {
-        const btn_companyName_copy = document.createElement('button');
-        btn_companyName_copy.id = 'ai-copy-companyname';
-        btn_companyName_copy.className = 'ai-copy-btn';
-        btn_companyName_copy.textContent = 'Copy';
-        btn_companyName_copy.onclick = (e) => {
+    // Make Company Name clickable and large
+    if (companyNameElement && !companyNameElement.dataset.copyAttached) {
+        companyNameElement.innerHTML = `<span class="ai-clickable-info ai-large-text">${companyName}</span>`;
+        companyNameElement.onclick = (e) => {
             e.preventDefault();
-            const { companyName } = getProjectInfo();
             navigator.clipboard.writeText(companyName);
+            logToDebugColumn(`Copied company: ${companyName}`);
         };
-        companyNameElement.appendChild(btn_companyName_copy);
+        companyNameElement.dataset.copyAttached = 'true';
     }
 
-    if (contactPersonElement) {
-        const btn_contactPerson_copy = document.createElement('button');
-        btn_contactPerson_copy.id = 'ai-copy-fullname';
-        btn_contactPerson_copy.className = 'ai-copy-btn';
-        btn_contactPerson_copy.textContent = 'Copy';
-        btn_contactPerson_copy.onclick = (e) => {
+    // Make Full Name clickable and large
+    if (contactPersonElement && !contactPersonElement.dataset.copyAttached) {
+        contactPersonElement.innerHTML = `<span class="ai-clickable-info ai-large-text">${fullName}</span>`;
+        contactPersonElement.onclick = (e) => {
             e.preventDefault();
-            const { fullName } = getProjectInfo();
             navigator.clipboard.writeText(fullName);
+            logToDebugColumn(`Copied name: ${fullName}`);
         };
-        contactPersonElement.appendChild(btn_contactPerson_copy);
+        contactPersonElement.dataset.copyAttached = 'true';
+    }
+
+    // Make Project Name clickable (no size increase)
+    const selectors = ['h2.mg-b-display-m', 'h1', '.project-title', '.title'];
+    for (const selector of selectors) {
+        const el = document.querySelector(selector);
+        if (el && !el.dataset.copyAttached) {
+            el.classList.add('ai-clickable-info');
+            el.onclick = (e) => {
+                e.preventDefault();
+                navigator.clipboard.writeText(projectName);
+                logToDebugColumn(`Copied project: ${projectName}`);
+            };
+            el.dataset.copyAttached = 'true';
+            break;
+        }
     }
 }
 
