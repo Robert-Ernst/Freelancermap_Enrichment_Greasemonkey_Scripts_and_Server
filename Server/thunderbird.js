@@ -53,19 +53,22 @@ export async function lookupContact(inputName) {
   const parts = normalizedInput.split(" ");
   const swappedInput = parts.length > 1 ? `${parts[1]} ${parts[0]}` : normalizedInput;
 
-  // Changed '=' to 'LIKE' and added '%' wildcards
+  // Search for the card by DisplayName OR PrimaryEmail
   const sqlQuery = `
-    SELECT json_group_array(json_object('name', name, 'value', value))
+    SELECT json_group_array(json_object('card', card, 'name', name, 'value', value))
     FROM properties
-    WHERE card = (
+    WHERE card IN (
       SELECT card FROM properties 
-      WHERE name = 'DisplayName' 
+      WHERE (name = 'DisplayName' OR name = 'PrimaryEmail')
       AND (
         REPLACE(REPLACE(value, ',', ' '), '  ', ' ') LIKE '%${normalizedInput}%'
         OR 
         REPLACE(REPLACE(value, ',', ' '), '  ', ' ') LIKE '%${swappedInput}%'
+        OR
+        REPLACE(REPLACE(REPLACE(value, '.', ' '), ',', ' '), '  ', ' ') LIKE '%${normalizedInput}%'
+        OR
+        REPLACE(REPLACE(REPLACE(value, '.', ' '), ',', ' '), '  ', ' ') LIKE '%${swappedInput}%'
       )
-      LIMIT 1
     );
   `;
 
@@ -84,15 +87,19 @@ export async function lookupContact(inputName) {
       return null;
     }
 
-    // Parse the EAV array: [{name: "PrimaryEmail", value: "..."}, ...]
     const eavArray = JSON.parse(rawOutput);
+    if (eavArray.length === 0) return null;
 
-    // Merge into a single Key:Value object
-    const mergedContact = Object.fromEntries(
-      eavArray.map(item => [item.name, item.value])
-    );
+    // Group by card and pick the first one
+    const cards = {};
+    for (const item of eavArray) {
+      if (!cards[item.card]) cards[item.card] = {};
+      cards[item.card][item.name] = item.value;
+    }
 
-    return mergedContact;
+    // Return the first card's properties
+    const firstCardId = Object.keys(cards)[0];
+    return cards[firstCardId];
   } else {
     const error = new TextDecoder().decode(stderr);
     console.error(`Error: ${error}`);

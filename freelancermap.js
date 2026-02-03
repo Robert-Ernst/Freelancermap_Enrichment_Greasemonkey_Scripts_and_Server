@@ -277,7 +277,7 @@ function createGetEmailbutton() {
                         if (result && result.length > 0) {
                             aiFoundEmailsDiv.innerHTML = result.join('<br>');
                         } else {
-                            aiFoundEmailsDiv.innerHTML = '';
+                            aiFoundEmailsDiv.innerHTML = 'Nothing found';
                             logToDebugColumn('No email found by Gemini.');
                         }
                     }
@@ -411,6 +411,25 @@ function createLookupContactButton() {
             url: "http://localhost:26389/lookupContact",
             headers: { "Content-Type": "application/json" },
             data: JSON.stringify({ fullName }),
+            onload: (res) => {
+                try {
+                    const result = JSON.parse(res.responseText);
+                    if (result && result.PrimaryEmail) {
+                        if (aiFoundEmailsDiv) {
+                            aiFoundEmailsDiv.innerHTML = result.PrimaryEmail;
+                        }
+                        logToDebugColumn(`Found contact: ${result.PrimaryEmail}`);
+                    } else {
+                        if (aiFoundEmailsDiv) {
+                            aiFoundEmailsDiv.innerHTML = 'Nothing found';
+                        }
+                        logToDebugColumn('No contact found in DB.');
+                    }
+                } catch (e) {
+                    logToDebugColumn(`Error parsing response: ${e.message}`);
+                }
+            },
+            onerror: (err) => logToDebugColumn(`Network error: ${err.statusText}`)
         });
     });
     containers.db.appendChild(btn);
@@ -441,7 +460,7 @@ function createFindDomainsDBButton() {
                         if (result && result.length > 0) {
                             aiFoundEmailsDiv.innerHTML = result.join('<br>');
                         } else {
-                            aiFoundEmailsDiv.innerHTML = '';
+                            aiFoundEmailsDiv.innerHTML = 'Nothing found';
                             logToDebugColumn('No domains found in DB.');
                         }
                     }
@@ -480,7 +499,7 @@ function createFindDomainsGeminiButton() {
                         if (result && result.length > 0) {
                             aiFoundEmailsDiv.innerHTML = result.join('<br>');
                         } else {
-                            aiFoundEmailsDiv.innerHTML = '';
+                            aiFoundEmailsDiv.innerHTML = 'Nothing found';
                             logToDebugColumn('No domains found by Gemini.');
                         }
                     }
@@ -779,7 +798,11 @@ function autoEmailLogic() {
     
     if (window.location.href.includes('/project/')) {
         const { fullName, companyName } = getProjectInfo();
-        if (!fullName || !companyName || companyName === 'Copy') return;
+        
+        // If data is not yet available, don't mark as executed, just return and wait for next observer trigger
+        if (!fullName || !companyName || companyName === 'Copy') {
+            return;
+        }
 
         // Mark as executed IMMEDIATELY to prevent loops
         document.body.dataset.autoLogicExecuted = 'true';
@@ -809,18 +832,21 @@ function autoDbLookupContact() {
         url: "http://localhost:26389/lookupContact",
         headers: { "Content-Type": "application/json" },
         data: JSON.stringify({ fullName }),
-        onload: (res) => {
-            try {
-                const result = JSON.parse(res.responseText);
-                if (result && result.PrimaryEmail) {
-                    if (aiFoundEmailsDiv) {
-                        aiFoundEmailsDiv.innerHTML = result.PrimaryEmail;
+            onload: (res) => {
+                try {
+                    const result = JSON.parse(res.responseText);
+                    if (result && result.PrimaryEmail) {
+                        if (aiFoundEmailsDiv) {
+                            aiFoundEmailsDiv.innerHTML = result.PrimaryEmail;
+                        }
+                        highlightWriteEmailButton(true);
+                    } else {
+                        if (aiFoundEmailsDiv) {
+                            aiFoundEmailsDiv.innerHTML = 'Nothing found';
+                        }
+                        autoDbFindDomains();
                     }
-                    highlightWriteEmailButton(true);
-                } else {
-                    autoDbFindDomains();
-                }
-            } catch (e) {
+                } catch (e) {
                 logToDebugColumn(`Auto DB: Error parsing lookup response: ${e.message}`);
                 autoDbFindDomains();
             }
@@ -876,6 +902,8 @@ function autoDbStart() {
                     if (emailsToDisplay.length > 0) {
                         aiFoundEmailsDiv.innerHTML = [...new Set(emailsToDisplay)].join('<br>');
                         highlightWriteEmailButton(true);
+                    } else {
+                        aiFoundEmailsDiv.innerHTML = 'Nothing found';
                     }
                 }
                 if (verifyInput && result.patternMatches) {
@@ -949,9 +977,11 @@ function createDbStartButton() {
                         logToDebugColumn(result.debug);
                     }
                     if (aiFoundEmailsDiv && result.emails) {
-                        aiFoundEmailsDiv.innerHTML = result.emails.join('<br>');
                         if (result.emails.length > 0) {
+                            aiFoundEmailsDiv.innerHTML = result.emails.join('<br>');
                             highlightWriteEmailButton(true);
+                        } else {
+                            aiFoundEmailsDiv.innerHTML = 'Nothing found';
                         }
                     }
                     if (verifyInput && result.patternMatches) {
@@ -972,7 +1002,8 @@ function createDbStartButton() {
     'use strict';
     addGlobalStyles();
     let isRunning = false;
-    const observer = new MutationObserver(() => {
+
+    function safeRun() {
         if (isRunning) return;
         isRunning = true;
         setTimeout(() => {
@@ -982,7 +1013,16 @@ function createDbStartButton() {
                 isRunning = false;
             }
         }, 100);
-    });
+    }
+
+    const observer = new MutationObserver(safeRun);
     observer.observe(document.body, { childList: true, subtree: true });
-    runPageSpecificLogic();
+
+    // Run on various load events to ensure we catch it
+    if (document.readyState === 'complete') {
+        safeRun();
+    } else {
+        window.addEventListener('load', safeRun);
+        document.addEventListener('DOMContentLoaded', safeRun);
+    }
 })();
