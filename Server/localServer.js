@@ -8,6 +8,7 @@ import {
     handleFindCompanyDomainDB,
     handleFindCompanyDomainGemini,
     handleGetEmailExamples,
+    handleWriteEmail,
     handleListAllEntries,
     handleLookupEmailsByDomain
 } from "./gemini_requests.js";
@@ -54,6 +55,11 @@ const ROUTES = [
         pattern: new URLPattern({ pathname: "/getEmailExamples" }),
         method: "POST",
         handler: handleGetEmailExamples,
+    },
+    {
+        pattern: new URLPattern({ pathname: "/writeEmail" }),
+        method: "POST",
+        handler: handleWriteEmail,
     },
     {
         pattern: new URLPattern({ pathname: "/listAllEntries" }),

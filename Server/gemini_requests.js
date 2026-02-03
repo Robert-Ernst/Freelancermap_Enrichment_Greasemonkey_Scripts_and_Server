@@ -85,12 +85,24 @@ function applyPatternToServer(fullName, pattern) {
     const l = lastname.charAt(0);
 
     let email = pattern.toLowerCase();
-    email = email.replace('firstname', firstname);
-    email = email.replace('lastname', lastname);
+    email = email.replaceAll('firstname', firstname);
+    email = email.replaceAll('lastname', lastname);
     email = email.replace(/\bf\b/g, f); // replace standalone 'f'
     email = email.replace(/\bl\b/g, l); // replace standalone 'l'
     
     return email;
+}
+
+/**
+ * Escapes values for Thunderbird's -compose command line argument.
+ * Thunderbird expects values to be enclosed in single quotes, and single quotes 
+ * within the values must be escaped.
+ */
+function escapeThunderbirdArg(val) {
+    if (!val) return "";
+    // Thunderbird's -compose is picky. Doubling single quotes is a common way to escape them 
+    // when the whole value is wrapped in single quotes.
+    return val.toString().replace(/'/g, "''");
 }
 
 /**
@@ -222,6 +234,94 @@ export async function handleFreelancerMapButton(req) {
 export async function handleFreelancerMapDebug(req) {
     console.log('Debug request received for FreelancerMap');
     return handleFreelancerMapButton(req);
+}
+
+/**
+ * Handler for the "Write Email" button.
+ * Opens Thunderbird with a specific template and project name replacement.
+ */
+export async function handleWriteEmail(req) {
+    const body = await parseRequestBody(req);
+    // Remove the hard error if projectName is missing to allow "prepare anyway"
+    const recipient = body?.recipient || "";
+    const projectName = body?.projectName || "Project";
+    const fromAddress = Deno.env.get("FROM_ADDRESS");
+
+    try {
+        const templatePath = Deno.env.get("EMAIL_TEMPLATE_PATH");
+        let bodyText = "";
+        let subject = "";
+
+        if (!templatePath) {
+            throw new Error("EMAIL_TEMPLATE_PATH not set in .env");
+        }
+        if (!fromAddress) {
+            throw new Error("FROM_ADDRESS not set in .env");
+        }
+
+        const emailTemplateContent = await Deno.readTextFile(templatePath);
+        console.log("Raw Email Template Content length:", emailTemplateContent.length);
+
+        // Extract subject using a more robust multiline match that handles nested brackets on the same line
+        const subjectMatch = emailTemplateContent.match(/^\[\[SUBJECT=TEXT\|(.*)\]\]\s*$/m);
+        if (subjectMatch && subjectMatch[1]) {
+            subject = subjectMatch[1].trim();
+            console.log("Extracted Raw Subject:", subject);
+        } else {
+            subject = `Projekt: ${projectName}`;
+        }
+
+        // Find the end of the subject line to start the body extraction
+        const subjectLineEndMatch = emailTemplateContent.match(/^\[\[SUBJECT=TEXT\|.*\]\]\s*\r?\n/m);
+        const bodyStartIndex = subjectLineEndMatch ? subjectLineEndMatch[0].length : 0;
+
+        const attachmentStartIndex = emailTemplateContent.indexOf("[[ATTACHMENT=");
+        if (attachmentStartIndex !== -1) {
+            bodyText = emailTemplateContent.substring(bodyStartIndex, attachmentStartIndex).trim();
+            console.log("Extracted Raw Body Text length:", bodyText.length);
+        } else {
+            console.warn("Could not extract body from template (missing ATTACHMENT tag). Using fallback.");
+            bodyText = `Hallo,\n\nich schreibe bzgl des Projekts: [[PROJECT]]\n\nDas Projekt klingt passend und interessant.` + 
+                       `\n\nGruß ${fromAddress.split('@')[0] || 'Ansprechpartner'}`;
+        }
+
+        // Extract attachment path
+        const attachmentMatch = emailTemplateContent.match(/\[\[ATTACHMENT=FILE\|(.*?)\]\]/i);
+        const attachmentPath = attachmentMatch ? attachmentMatch[1].trim() : "";
+        if (attachmentPath) {
+            console.log("Extracted Attachment Path:", attachmentPath);
+        }
+
+        // Replace [[PROJECT]] in body and subject
+        bodyText = bodyText.replaceAll("[[PROJECT]]", projectName);
+        subject = subject.replaceAll("[[PROJECT]]", projectName);
+
+        // 3. Construct the Thunderbird command with escaped arguments
+        const escRecipient = escapeThunderbirdArg(recipient);
+        const escFrom = escapeThunderbirdArg(fromAddress);
+        const escSubject = escapeThunderbirdArg(subject);
+        const escBody = escapeThunderbirdArg(bodyText);
+        
+        let composeArgs = `to='${escRecipient}',from='${escFrom}',subject='${escSubject}',body='${escBody}'`;
+        
+        if (attachmentPath) {
+            composeArgs += `,attachment='${escapeThunderbirdArg(attachmentPath)}'`;
+        }
+        
+        console.log(`Launching Thunderbird with compose args: to='${escRecipient}', subject='${escSubject}'...`);
+        
+        const command = new Deno.Command("thunderbird", {
+            args: ["-compose", composeArgs],
+        });
+
+        const process = command.spawn();
+        const status = await process.status;
+        
+        return createJsonResponse({ success: status.success });
+    } catch (error) {
+        console.error("Error in handleWriteEmail:", error);
+        return createJsonResponse({ error: error.message }, 500);
+    }
 }
 
 /**

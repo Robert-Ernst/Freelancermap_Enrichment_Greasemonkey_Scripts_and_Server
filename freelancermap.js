@@ -614,24 +614,143 @@ function addGlobalStyles() {
     GM_addStyle(`
         @media (min-width: 768px) {
             .project-body-info {
-                gap: 0 !important;
+                gap: 20px !important;
             }
         }
+        .ai-copy-btn {
+            padding: 4px 8px;
+            background-color: #f8f9fa;
+            border: 1px solid #ddd;
+            border-radius: 4px;
+            cursor: pointer;
+            font-size: 12px;
+            margin-left: 10px;
+            transition: all 0.2s;
+            color: black;
+        }
+        .ai-copy-btn:hover {
+            background-color: #e2e6ea;
+            border-color: #adb5bd;
+        }
+        .ai-copy-btn:active {
+            background-color: #dae0e5;
+            box-shadow: inset 0 3px 5px rgba(0,0,0,.125);
+        }
     `);
+}
+
+function addCopyButtons() {
+    if (document.getElementById('ai-copy-companyname') || document.getElementById('ai-copy-fullname')) return;
+
+    const contactPersonElement = document.querySelector('.info-item:nth-child(2) > div:nth-child(2)');
+    const companyNameElement = document.querySelector('.info-item:nth-child(1) > div:nth-child(2)');
+
+    if (!companyNameElement || !contactPersonElement) return;
+
+    const btn_companyName_copy = document.createElement('button');
+    btn_companyName_copy.id = 'ai-copy-companyname';
+    btn_companyName_copy.className = 'ai-copy-btn';
+    btn_companyName_copy.textContent = 'Copy';
+    btn_companyName_copy.onclick = (e) => {
+        e.preventDefault();
+        navigator.clipboard.writeText(GM_getValue("current_company_name"));
+    };
+    companyNameElement.appendChild(btn_companyName_copy);
+
+    const btn_contactPerson_copy = document.createElement('button');
+    btn_contactPerson_copy.id = 'ai-copy-fullname';
+    btn_contactPerson_copy.className = 'ai-copy-btn';
+    btn_contactPerson_copy.textContent = 'Copy';
+    btn_contactPerson_copy.onclick = (e) => {
+        e.preventDefault();
+        navigator.clipboard.writeText(GM_getValue("current_contact_fullname"));
+    };
+    contactPersonElement.appendChild(btn_contactPerson_copy);
+}
+
+function createWriteEmailButton() {
+    const containers = getOrCreateButtonContainers();
+    if (!containers || document.getElementById('ai-write-email-button')) return;
+
+    const btn = document.createElement('button');
+    btn.id = 'ai-write-email-button';
+    btn.textContent = 'Write Email';
+    btn.style = 'padding: 8px 15px; background-color: #6c757d; color: white; border: none; border-radius: 4px; cursor: pointer;';
+    btn.addEventListener('click', () => {
+        const aiFoundEmailsDiv = document.getElementById('ai-found-emails');
+        
+        // Try multiple selectors for the project name
+        let projectName = "";
+        const selectors = ['h2.mg-b-display-m', 'h1', '.project-title', '.title'];
+        for (const selector of selectors) {
+            const el = document.querySelector(selector);
+            if (el && el.innerText.trim()) {
+                projectName = el.innerText.trim();
+                break;
+            }
+        }
+        
+        // Extract the first email found
+        const content = aiFoundEmailsDiv ? aiFoundEmailsDiv.innerText : "";
+        const emailMatch = content.match(/[\w.-]+@[\w.-]+\.[\w.-]+/);
+        const recipient = emailMatch ? emailMatch[0] : "";
+
+        logToDebugColumn(`Opening Thunderbird to write email for project: ${projectName || "Unknown"}...`);
+        GM_xmlhttpRequest({
+            method: "POST",
+            url: "http://localhost:26389/writeEmail",
+            headers: { "Content-Type": "application/json" },
+            data: JSON.stringify({ recipient, projectName: projectName || "Project" }),
+            onload: (res) => {
+                try {
+                    const result = JSON.parse(res.responseText);
+                    if (result.success) {
+                        logToDebugColumn("Thunderbird compose window opened.");
+                    } else {
+                        logToDebugColumn(`Error opening Thunderbird: ${result.error}`);
+                    }
+                } catch (e) {
+                    logToDebugColumn(`Error parsing response: ${e.message}`);
+                }
+            },
+            onerror: (err) => logToDebugColumn(`Network error: ${err.statusText}`)
+        });
+    });
+    containers.debug.appendChild(btn);
 }
 
 function runPageSpecificLogic() {
     const url = window.location.href;
     if (url.includes('/project/')) {
+        // Save project name
+        const projectNameElement = document.querySelector('h2.mg-b-display-m');
+        if (projectNameElement) {
+            const projectName = projectNameElement.innerText.trim();
+            GM_setValue('current_project_name', projectName);
+            console.log('Saved project name:', projectName);
+        }
+
+        // Save contact person and company name
+        const contactPersonElement = document.querySelector('.info-item:nth-child(2) > div:nth-child(2)');
+        const companyNameElement = document.querySelector('.info-item:nth-child(1) > div:nth-child(2)');
+        if (contactPersonElement) {
+            GM_setValue('current_contact_fullname', contactPersonElement.innerText.trim().slice(0, -4));
+        }
+        if (companyNameElement) {
+            GM_setValue('current_company_name', companyNameElement.innerText.trim().slice(0, -4));
+        }
+
         CreateFoundEmailsDiv();
         createGetEmailbutton();
         createDebugButton();
+        createWriteEmailButton(); // Add the new button
         createFindPatternButton();
         createGetEmailExamplesButton();
         createLookupContactButton();
         createFindDomainsDBButton();
         createFindDomainsGeminiButton();
         createListAllButton();
+        addCopyButtons();
     }
     if (url.includes('it-projects.html')) {
         createFilterHeaderbutton();
@@ -644,8 +763,19 @@ function runPageSpecificLogic() {
     'use strict';
 
     addGlobalStyles();
+    let isRunning = false;
     const observer = new MutationObserver(() => {
-        runPageSpecificLogic();
+        if (isRunning) return;
+        isRunning = true;
+        
+        // Use a small timeout to batch multiple mutations and prevent rapid re-triggering
+        setTimeout(() => {
+            try {
+                runPageSpecificLogic();
+            } finally {
+                isRunning = false;
+            }
+        }, 100);
     });
 
     observer.observe(document.body, { childList: true, subtree: true });
