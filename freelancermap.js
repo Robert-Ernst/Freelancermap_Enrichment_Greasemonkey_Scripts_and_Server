@@ -411,23 +411,6 @@ function createLookupContactButton() {
             url: "http://localhost:26389/lookupContact",
             headers: { "Content-Type": "application/json" },
             data: JSON.stringify({ fullName }),
-            onload: (res) => {
-                try {
-                    logToDebugColumn(`Server response: ${res.responseText}`);
-                    const result = JSON.parse(res.responseText);
-                    if (aiFoundEmailsDiv) {
-                        if (result && result.PrimaryEmail) {
-                            aiFoundEmailsDiv.innerHTML = result.PrimaryEmail;
-                        } else {
-                            aiFoundEmailsDiv.innerHTML = '';
-                            logToDebugColumn('Contact not found in DB.');
-                        }
-                    }
-                } catch (e) {
-                    logToDebugColumn(`Error parsing response: ${e.message}`);
-                }
-            },
-            onerror: (err) => logToDebugColumn(`Network error: ${err.statusText}`)
         });
     });
     containers.db.appendChild(btn);
@@ -680,6 +663,15 @@ function addGlobalStyles() {
             background-color: #dae0e5;
             box-shadow: inset 0 3px 5px rgba(0,0,0,.125);
         }
+        @keyframes flash-green-outline {
+            0% { outline: 2px solid transparent; outline-offset: 2px; }
+            50% { outline: 4px solid #00FF15; outline-offset: 2px; }
+            100% { outline: 2px solid transparent; outline-offset: 2px; }
+        }
+        .ai-button-flash-green {
+            animation: flash-green-outline 1.5s infinite;
+            border-color: #00FF15 !important;
+        }
     `);
 }
 
@@ -771,6 +763,132 @@ function createWriteEmailButton() {
     containers.debug.appendChild(btn);
 }
 
+function highlightWriteEmailButton(success = true) {
+    const btn = document.getElementById('ai-write-email-button');
+    if (btn) {
+        if (success) {
+            btn.classList.add('ai-button-flash-green');
+        } else {
+            btn.classList.remove('ai-button-flash-green');
+        }
+    }
+}
+
+function autoEmailLogic() {
+    if (document.body.dataset.autoLogicExecuted === 'true') return;
+    
+    if (window.location.href.includes('/project/')) {
+        const { fullName, companyName } = getProjectInfo();
+        if (!fullName || !companyName || companyName === 'Copy') return;
+
+        // Mark as executed IMMEDIATELY to prevent loops
+        document.body.dataset.autoLogicExecuted = 'true';
+
+        const pageText = document.body.innerText;
+        const foundEmails = extractEmails(pageText);
+        
+        if (foundEmails.length > 0) {
+            const aiFoundEmailsDiv = document.getElementById('ai-found-emails');
+            if (aiFoundEmailsDiv) {
+                aiFoundEmailsDiv.innerHTML = foundEmails.join('<br>');
+            }
+            highlightWriteEmailButton(true);
+        } else {
+            logToDebugColumn('Auto: No email found on page, starting DB Lookup Contact...');
+            autoDbLookupContact();
+        }
+    }
+}
+
+function autoDbLookupContact() {
+    const { fullName } = getProjectInfo();
+    const aiFoundEmailsDiv = document.getElementById('ai-found-emails');
+    
+    GM_xmlhttpRequest({
+        method: "POST",
+        url: "http://localhost:26389/lookupContact",
+        headers: { "Content-Type": "application/json" },
+        data: JSON.stringify({ fullName }),
+        onload: (res) => {
+            try {
+                const result = JSON.parse(res.responseText);
+                if (result && result.PrimaryEmail) {
+                    if (aiFoundEmailsDiv) {
+                        aiFoundEmailsDiv.innerHTML = result.PrimaryEmail;
+                    }
+                    highlightWriteEmailButton(true);
+                } else {
+                    autoDbFindDomains();
+                }
+            } catch (e) {
+                logToDebugColumn(`Auto DB: Error parsing lookup response: ${e.message}`);
+                autoDbFindDomains();
+            }
+        },
+        onerror: (err) => {
+            logToDebugColumn(`Auto DB: Network error in lookup: ${err.statusText}`);
+            autoDbFindDomains();
+        }
+    });
+}
+
+function autoDbFindDomains() {
+    const { companyName } = getProjectInfo();
+    logToDebugColumn(`Auto DB: Finding domains for: ${companyName}...`);
+    GM_xmlhttpRequest({
+        method: "POST",
+        url: "http://localhost:26389/findCompanyDomainDB",
+        headers: { "Content-Type": "application/json" },
+        data: JSON.stringify({ companyName }),
+        onload: (res) => {
+            autoDbStart();
+        },
+        onerror: (err) => {
+            logToDebugColumn(`Auto DB: Domains lookup failed (${err.statusText}), starting DB Start...`);
+            autoDbStart();
+        }
+    });
+}
+
+function autoDbStart() {
+    const { companyName, fullName } = getProjectInfo();
+    const aiFoundEmailsDiv = document.getElementById('ai-found-emails');
+    const verifyInput = document.getElementById('ai-verify-input');
+    
+    logToDebugColumn(`Auto DB: DB Start for ${companyName}...`);
+    GM_xmlhttpRequest({
+        method: "POST",
+        url: "http://localhost:26389/dbStart",
+        headers: { "Content-Type": "application/json" },
+        data: JSON.stringify({ companyName, fullName }),
+        onload: (res) => {
+            try {
+                const result = JSON.parse(res.responseText);
+                if (aiFoundEmailsDiv) {
+                    let emailsToDisplay = [];
+                    if (result.emails && result.emails.length > 0) {
+                        emailsToDisplay = emailsToDisplay.concat(result.emails);
+                    }
+                    if (result.patternMatches && result.patternMatches.length > 0) {
+                        emailsToDisplay = emailsToDisplay.concat(result.patternMatches);
+                    }
+                    
+                    if (emailsToDisplay.length > 0) {
+                        aiFoundEmailsDiv.innerHTML = [...new Set(emailsToDisplay)].join('<br>');
+                        highlightWriteEmailButton(true);
+                    }
+                }
+                if (verifyInput && result.patternMatches) {
+                    verifyInput.value = result.patternMatches.join('\n');
+                }
+            } catch (e) {
+                logToDebugColumn(`Auto DB: Error in DB Start: ${e.message}`);
+            }
+        },
+        onerror: (err) => logToDebugColumn(`Auto DB: Network error in DB Start: ${err.statusText}`)
+    });
+}
+
 function runPageSpecificLogic() {
     const url = window.location.href;
     if (url.includes('/project/')) {
@@ -796,8 +914,8 @@ function runPageSpecificLogic() {
         createFindDomainsDBButton();
         createFindDomainsGeminiButton();
         createDbStartButton();
-        createListAllButton();
         addCopyButtons();
+        autoEmailLogic();
     }
     if (url.includes('it-projects.html')) {
         createFilterHeaderbutton();
@@ -832,6 +950,9 @@ function createDbStartButton() {
                     }
                     if (aiFoundEmailsDiv && result.emails) {
                         aiFoundEmailsDiv.innerHTML = result.emails.join('<br>');
+                        if (result.emails.length > 0) {
+                            highlightWriteEmailButton(true);
+                        }
                     }
                     if (verifyInput && result.patternMatches) {
                         verifyInput.value = result.patternMatches.join('\n');
