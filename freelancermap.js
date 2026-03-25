@@ -1,11 +1,11 @@
 // ==UserScript==
 // @name         Freelancermap.com highlight
 // @namespace    Robert-Ernst
-// @version      2026-01-30
+// @version      2026-03-25
 // @description  Do some email extraction logic on freelancermap.com
 // @copyright    WTFPL
 // @license      WTFPL
-// @source       https://github.com/Robert-Ernst/Tampermonkey_Userscripts/blob/main/freelancermap_highlights.js
+// @source       https://github.com/Robert-Ernst/Freelancermap_Enrichment_Greasemonkey_Scripts_and_Server/blob/main/freelancermap.js
 // @match        https://www.freelancermap.com/*
 // @icon         https://www.google.com/s2/favicons?sz=64&domain=https://www.freelancermap.com
 // @grant        GM_setValue

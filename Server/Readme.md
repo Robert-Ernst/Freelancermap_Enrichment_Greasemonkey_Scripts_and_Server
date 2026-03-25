@@ -47,5 +47,5 @@ You can test the server using `curl`:
 ```bash
 curl -X POST http://localhost:26389/test \
      -H "Content-Type: application/json" \
-     -d '{"fullName": "Katarzyna Paradecka", "companyName": "Redglobal"}'
+     -d '{"fullName": "Katfazyna Paafka", "companyName": "Reafbal"}'
 ```
