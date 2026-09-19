@@ -7,29 +7,42 @@ import {
 } from "./thunderbird.js";
 
 /**
- * Analyzes existing email patterns for a domain and guesses the email for a new display name.
+ * Analyzes existing email patterns for a domain and derives the single most likely factual email for a display name.
  * @param {string} displayName The name of the person (e.g., "Max Mustermann")
  * @param {string} domainName The company domain (e.g., "company.com")
- * @returns {Promise<string[]>}
+ * @returns {Promise<string>} The single most likely email address in cleartext, or an empty string if not found.
  */
 export async function guessEmailPattern(displayName, domainName) {
     const existingContacts = await findEmailsByDomain(domainName);
     const contactsContext = existingContacts.map(c => `${c.name}: ${c.email}`).join('\n');
 
     const promptText = `
-    Analyze the following name and email pairs from the domain "${domainName}":
-    ${contactsContext || "No existing contacts found for this domain."}
+    You are an expert system that determines corporate email addresses based on factual evidence.
+    
+    Target Person: "${displayName}"
+    Target Domain: "${domainName}"
+    
+    Known verified contacts from this domain:
+    ${contactsContext || "No local contacts available for this domain."}
 
-    Based on the observed patterns (or common corporate standards if no pattern is found), 
-    generate the most likely email addresses for "${displayName}" at the domain "${domainName}".
-    Return the result as a JSON array of strings, sorted by probability in descending order.
-  `.trim();
+    Instructions:
+    1. FACTUAL EVIDENCE FIRST: Carefully examine the known contacts above for a consistent email construction pattern (e.g. firstname.lastname, f.lastname, lastname.firstname).
+    2. If a clear pattern exists among known contacts, apply that exact convention to "${displayName}". Properly handle German/international characters (e.g. ä->ae, ö->oe, ü->ue, ß->ss) and remove spaces/special characters.
+    3. If no verified contacts are provided, ONLY determine the email if you have verified factual knowledge of the official corporate email convention for "${domainName}".
+    4. DO NOT GUESS, speculate, or invent email formats. If you are not confident in the factual pattern or if evidence is insufficient, return an empty result.
+    5. Return ONLY a string containing the single most likely email address (e.g. "firstname.lastname@${domainName}") or an empty string "" if cannot be determined factually.
+    `.trim();
 
     try {
-        return await callGeminiApi(promptText);
+        const response = await callGeminiApi(promptText);
+        const email = String(Array.isArray(response) ? response[0] : (response?.email ?? response) ?? "")
+            .trim()
+            .replace(/^["'`]+|["'`]+$/g, "");
+
+        return email.includes('@') ? email : "";
     } catch (error) {
-        console.error("Error guessing email pattern:", error);
-        return [];
+        console.error("Error determining email pattern:", error);
+        return "";
     }
 }
 
@@ -140,19 +153,43 @@ export async function handleDbStart(companyName, fullName) {
 }
 
 /**
- * Orchestrates the email finding logic by checking local history first.
+ * Orchestrates the email finding logic by checking local history first,
+ * then falling back to AI domain lookup + pattern derivation, and lastly direct factual search.
  */
 export async function getEmailResult(fullName, companyName) {
     const domains = await findCompanyDomain(companyName);
 
     if (domains && domains.length > 0) {
-        console.log(`Found domain ${domains[0]} for ${companyName}. Guessing pattern...`);
+        console.log(`Found local domain ${domains[0]} for ${companyName}. Deriving pattern...`);
         return await guessEmailPattern(fullName, domains[0]);
     }
 
-    console.log(`No local history for ${companyName}. Falling back to generic search.`);
-    const promptText = `Gib mir die Email von ${fullName} von der Firma ${companyName}. Gib mir das Ergebnis als JSON array aus mit sinkender wahrscheinlichkeit, leer falls keine ergebnisse vorhanden sind`;
-    return await callGeminiApi(promptText);
+    console.log(`No local history for ${companyName}. Looking up domain with Gemini...`);
+    const aiDomain = await lookupEmailDomainWithGemini(companyName);
+    if (aiDomain) {
+        console.log(`Gemini identified domain "${aiDomain}" for ${companyName}. Deriving pattern...`);
+        return await guessEmailPattern(fullName, aiDomain);
+    }
+
+    console.log(`No domain found for ${companyName}. Falling back to factual email search.`);
+    const promptText = `
+    Determine the factual corporate email address for "${fullName}" at the company "${companyName}".
+    Instructions:
+    1. ONLY return an email address if you have high confidence based on verified factual knowledge.
+    2. DO NOT speculate, invent, or guess combinations.
+    3. Return ONLY a string containing the single email address or an empty string "" if not found. Do not include markdown, quotes, or explanations.
+    `.trim();
+
+    try {
+        const res = await callGeminiApi(promptText);
+        const email = String(Array.isArray(res) ? res[0] : (res?.email ?? res) ?? "")
+            .trim()
+            .replace(/^["'`]+|["'`]+$/g, "");
+        return email.includes('@') ? email : "";
+    } catch (error) {
+        console.error("Error in fallback email search:", error);
+        return "";
+    }
 }
 
 /**
@@ -332,7 +369,8 @@ export async function handleFreelancerMapButton(req) {
     }
     try {
         const result = await getEmailResult(body.fullName, body.companyName);
-        return createJsonResponse(result);
+        const formatted = Array.isArray(result) ? result : (result ? [result] : []);
+        return createJsonResponse(formatted);
     } catch (error) {
         return createJsonResponse({ error: 'Processing failed', details: error.message }, 500);
     }
@@ -458,8 +496,11 @@ export async function lookupEmailDomainWithGemini(companyName) {
     try {
         console.log(`Sending prompt to Gemini: ${promptText}`);
         const result = await callGeminiApi(promptText);
+        if (typeof result === "string") {
+            return result.replace(/^["'`]+|["'`]+$/g, "").trim();
+        }
         if (Array.isArray(result) && result.length > 0) {
-            return result[0].trim();
+            return String(result[0]).replace(/^["'`]+|["'`]+$/g, "").trim();
         }
         return "";
     } catch (error) {

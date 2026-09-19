@@ -60,8 +60,8 @@ export async function callGeminiApi(promptText) {
             try {
                 return JSON.parse(text);
             } catch (parseError) {
-                console.error("Error parsing Gemini JSON response:", parseError.message, "Text:", text);
-                throw parseError;
+                // If response is not JSON (e.g. plain text string), return trimmed text
+                return text.trim();
             }
         } else {
             console.error("Gemini API returned no candidates or unexpected structure:", JSON.stringify(data));
